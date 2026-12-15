@@ -3899,7 +3899,7 @@ class EeroClient:
 
         log_event(
             logger, logging.INFO, "log_eero.device_profile_assign_resolved",
-            dev_key=dev_key, target_mac=target_mac, device_id=clean_dev_id, url=target_url, profile_id=clean_target_pid,
+            dev_key="[redacted]", target_mac="[redacted]", device_id="[redacted]", url="[redacted]", profile_id=clean_target_pid,
         )
 
         # 1. Salva la modifica nel Database Locale per garantire persistenza ed effetto immediato
