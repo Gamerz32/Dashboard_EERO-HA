@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti, i miglioramenti e le correzioni di bug apportate a
 
 Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/) e aderisce al versionamento semantico.
 
+## [1.7.1] - 2026-12-15 (HA Fork)
+
+### Added
+* Exposed v1.7.0 Home Assistant add-on options (`mqtt_live_interval`, `public_ip_lookup`, `custom_dns_servers`, `custom_dns_domains`) and upgraded `dashboard_lang` to a 9-language selector.
+* Added `SECURITY.md` security policy for the Home Assistant fork.
+
+### Security
+* Resolved all 19 GitHub CodeQL alerts: hardened `app/routers/manual.py` path resolution with a static allowlist, removed raw MAC addresses from server log entries, and replaced raw exception text in router error responses with safe generic messages.
+
 ## [1.7.0 Build 11] - 2026-12-08
 
 ### Rimozione Soglia 2 Gbps & Provenienza Esplicita `is_demo` per Speed Test Multi-Gigabit (Issue #154 - @mcaptur)
