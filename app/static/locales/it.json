@@ -730,7 +730,7 @@
     "amazon_or": "oppure",
     "amazon_sign_in": "Accedi con Amazon",
     "amazon_preparing": "Preparazione accesso Amazon...",
-    "amazon_instructions": "Accedi con l'account Amazon già collegato al tuo account eero. Quando Amazon torna alla propria pagina, copia l'indirizzo completo dal browser e incollalo qui sotto.",
+    "amazon_instructions": "Accedi con l'account Amazon già collegato al tuo account eero. Al termine Amazon mostrerà una pagina 404 (/ap/maplanding): è normale, non chiudere la scheda. Copia l'indirizzo completo dal browser e incollalo qui sotto.",
     "amazon_secure_note": "Inserisci la password Amazon solo nella pagina sicura di Amazon. Questa dashboard non te la chiederà mai.",
     "amazon_open": "Apri accesso Amazon",
     "amazon_return_label": "Indirizzo di ritorno Amazon",

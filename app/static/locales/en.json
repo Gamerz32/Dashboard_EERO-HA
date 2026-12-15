@@ -730,7 +730,7 @@
     "amazon_or": "or",
     "amazon_sign_in": "Sign in with Amazon",
     "amazon_preparing": "Preparing Amazon sign-in...",
-    "amazon_instructions": "Sign in with the Amazon account already linked to your eero account. After Amazon returns to its page, copy the full address from your browser and paste it below.",
+    "amazon_instructions": "Sign in with the Amazon account already linked to your eero account. Amazon will finish on a 404 page (/ap/maplanding) — this is expected, do not close the tab. Copy the full address from your browser and paste it below.",
     "amazon_secure_note": "Enter your Amazon password only on Amazon's secure sign-in page. This dashboard never asks for it.",
     "amazon_open": "Open Amazon sign-in",
     "amazon_return_label": "Amazon return address",
