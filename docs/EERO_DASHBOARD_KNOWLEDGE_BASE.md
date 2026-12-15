@@ -1,7 +1,7 @@
-# eero Custom Dashboard & Management Suite — Knowledge Base Completa (v1.6.2)
+# eero Custom Dashboard & Management Suite — Knowledge Base Completa (v1.7.0)
 
 > **Documento di Riferimento per NotebookLM, Sviluppatori e Amministratori di Sistema**  
-> *Versione di riferimento del software:* **v1.6.2**  
+> *Versione di riferimento del software:* **v1.7.0 (Build 11)**  
 > *Autore e Maintainer:* **Enrico Flammini**  
 > *Licenza:* **MIT (Open Source)**  
 > *Repository Ufficiale:* [GitHub - EnricoFlammini/Dashboard_EERO](https://github.com/EnricoFlammini/Dashboard_EERO)  
@@ -59,6 +59,7 @@
    * 4.42 [Template Ufficiale Synology DSM 7.2+ Container Manager (v1.6.1 - PR #66)](#442-template-ufficiale-synology-dsm-72-container-manager-v161---pr-66)
    * 4.43 [Parità Traduzioni, RFC 1123, MQTT, Firefox & Webhook Isolation (v1.6.2)](#443-parità-traduzioni-rfc-1123-mqtt-firefox--webhook-isolation-v162)
    * 4.45 [Logging TLS, Fuso Orario Locale, Retention ULA & MQTT Tracker (v1.6.2 - Issues #88, #89, #91, #92)](#445-logging-tls-fuso-orario-locale-retention-ula--mqtt-tracker-v162---issues-88-89-91-92)
+   * 4.46 [Release v1.7.0 — Devices Card View, Amazon OAuth2/PKCE, Echo Built-in, Bridge Mode, IPv6 Firewall, AI Assistant & 9 Lingue Europee](#446-release-v170--devices-card-view-amazon-oauth2pkce-echo-built-in-bridge-mode-ipv6-firewall-ai-assistant--9-lingue-europee)
 5. [Specifiche del Database SQLite (`metrics.db`)](#5-specifiche-del-database-sqlite-metricsdb)
 6. [Catalogo Completo API REST (Endpoint Reference)](#6-catalogo-completo-api-rest-endpoint-reference)
 7. [Variabili d'Ambiente & Configurazione (`.env`)](#7-variabili-dambiente--configurazione-env)
@@ -273,21 +274,27 @@ Finestra modale con spiegazione dettagliata in bilingue, elenco delle penalità 
 * **Rappresentazione Accurata nella UI:** La dashboard espone il valore trasparente `↓ — / ↑ — (Cablato)` (o `(Wired)` in inglese) e include tooltip e popover esplicativi sulla natura hardware della commutazione.
 
 ### 4.18 Community Hall of Fame & Crediti Open Source
-* **Riconoscimento Contributi Community:** Nel modale *About & Crediti*, una sezione dedicata con badge *Hall of Fame* riconosce gli utenti di GitHub e Reddit che hanno fornito proposte di feature, issue e feedback tecnici:
-  * `@todddube`: PR #78 (Bilinguismo completo IT/EN schede e modali Impostazioni, eliminazione FOUT caricamento e parità 100% delle 974 chiavi di localizzazione), PR #75 (risoluzione flash modale login e resilienza sessione cloud), PR #76 (gestione baseline dispositivi e i18n), PR #77 (polish modali di sistema), co-autore Issue #70 (idempotenza Daily Digest) e Issue #71 (Bufferbloat rating e abbreviazioni durata).
+* **Riconoscimento Contributi Community:** Nel modale *About & Crediti*, una sezione dedicata con badge *Hall of Fame* riconosce gli utenti di GitHub e Reddit che hanno fornito proposte di feature, issue, PR e feedback tecnici:
+  * `@todddube`: PR #107 (Vista a Schede Dispositivi, dettagli modificabili e immagini ufficiali prodotti eero), PR #138 (toolbar Dispositivi responsive e miglioramenti sidebar), PR #139 (overlay di manutenzione avvio/SQLite #117), PR #140 & #146 (IP pubblico WAN & rilevamento Double-NAT/CGNAT #115, source `BUILD_NUMBER` su `main`), PR #148 (fix cookie di sessione scaduti e consistenza header Bearer), PR #149 & #150 (fix salvataggio toggle Echo Built-in con `fetchOverview()` e test statico metodi frontend #135), PR #66 & #141 (template Synology DSM 7.2+ e Task Scheduler auto-update #121), PR #78/#79/#94/#95 (parità completa traduzioni, rimozione FOUT e impilamento compatto banda/canale), PR #75–#77, co-autore Issue #70 (idempotenza Daily Digest) e Issue #71 (Bufferbloat rating).
   * `@onefish2`: Prioritizzazione subnet LAN fisica eero per host multi-IP (Docker/Podman bridge), pruning atomico lease obsoleti Pi-hole v6 e switch esclusione DNS per singolo client (Issue #72).
   * `@mrtekkid`: Compattazione selettiva incrementale multi-tier retention worker, taglio del 99.4% dell'overhead CPU, indici B-tree su espressioni temporali e parsing bitrate per stringhe con unità (Issue #73).
   * `@tekzer0`: Parsing universale account eero API (array, dict, chiavi singolari), fallback su `EERO_NETWORK_ID` e banner informativo zero-reti guidato (Issue #69).
-  * `@XprofQ`: Risoluzione bug calcolo e visualizzazione badge Bufferbloat WAN e localizzazione rating (Issue #71).
-  * `@jpatchMC`: Multi-DNS Sync UI, IPv6 SLAAC Pruning, telemetria Layer 2 (#16, #21, #23, #31, #36, #40, #42), visibilità e ricerca indirizzi IPv6 (#43), Reverse Client Enrichment ULA via NDP (#57, #65) e Local Asset Bundling 100% Offline (#58).
-  * `@Hatton920`: Health Score Breakdown, velocità link PHY, stato nodi rebooting vs offline, sanitizzazione speedtest (#14, #15, #34, #35, #41).
+  * `@XprofQ`: Risoluzione bug calcolo e visualizzazione badge Bufferbloat WAN e localizzazione rating (Issue #71), più 11 rifiniture UI/UX su icone, wrapping WAN e nomi troncati (Issue #84).
+  * `@SecurityJon`: Rilevamento permessi di sessione e gestione read-only con App Password su Pi-hole v6 (Issue #132), preservazione integrale record DNS locali personalizzati durante il sync (Issue #134), risoluzione accurata nickname/nomi personalizzati in Top Bandwidth Hogs (Issue #133) e verifica direzione download/upload client (Issue #144).
+  * `@markharrison`: Rilevamento nodi extender Amazon Echo "eero Built-in", risoluzione stato standby e toggle manuale di persistenza (#96, #135), più miglioramenti tracker offline e telemetria live MQTT Home Assistant (#92, #104).
+  * `@rvs007`: Controlli UI notifiche Pushover & Discord (#100), segnalazione anomalie direzionali traffico (#144) e proposta telemetria radio Wi-Fi per nodo (#145).
+  * `@Huyvux12`: Calcolo delta resiliente `counter_delta()` per prevenire falsi reset dei consumi da jitter di telemetria (#136, PR #137).
+  * `@RowdyAtl`: Scoperta del jitter/falsi reset nei contatori di traffico (#136), analisi del calcolo `counter_delta()` su 24h, ranking per delta di periodo, filtro `< 1 KB` e verifica empirica della direzione Download/Upload lato client (#151).
+  * `@mcaptur`: Analisi causa radice e matrice di regressione per l'eliminazione del limite 2 Gbps sugli speed test WAN multi-gigabit con provenienza esplicita `is_demo` (#154).
+  * `@jpatchMC`: Multi-DNS Sync UI, IPv6 SLAAC Pruning, telemetria Layer 2 (#16, #21, #23, #31, #36, #40, #42), visibilità e ricerca indirizzi IPv6 (#43), Reverse Client Enrichment ULA via NDP (#57, #65), Local Asset Bundling 100% Offline (#58) e fix tabella Dispositivi Firefox / persistenza MQTT (#80, #81).
+  * `@Hatton920`: Health Score Breakdown, velocità link PHY, stato nodi rebooting vs offline, sanitizzazione speedtest (#14, #15, #34, #35, #41) e serializzazione payload webhook (#85).
   * `@jimcampbell100`: Multi-Network Fleet Management (#22).
-  * `@stevehoek`: Switch multi-rete (#37) e localizzazione inglese Daily Digest (#38, #70).
-  * `@DannyFeliz`: Layout responsive mobile/tablet (#27, #28, #29, #46), ordinamento "Recently Joined" e badge "NEW" (#60).
-  * `@carbones73`: Telemetria rigorosa, accuratezza canali 5 GHz UNII-3 vs 6 GHz, isolamento sessioni live da demo, stabilizzazione drift simulatore ed elezione deterministica Primary Gateway (#47, #48, #49, #50, #51, #52, #53); 4 GitHub Security Advisories (hardening CORS/CSRF, sanitizzazione password Wi-Fi, switch documentazione interattiva API_DOCS, permessi 0600 per session.json).
+  * `@stevehoek`: Switch multi-rete (#37), localizzazione inglese Daily Digest (#38, #70), overlay di manutenzione (#117) e embed Homelab / Kiosk (#116).
+  * `@DannyFeliz`: Layout responsive mobile/tablet (#27, #28, #29, #46), ordinamento "Recently Joined" e badge "NEW" (#60) e fix modale login 1Password (#142).
+  * `@carbones73`: Telemetria rigorosa, accuratezza canali 5 GHz UNII-3 vs 6 GHz, isolamento sessioni live da demo, stabilizzazione drift simulatore ed elezione deterministica Primary Gateway (#47, #48, #49, #50, #51, #52, #53); Security Advisories GHSA (hardening CORS/CSRF, sanitizzazione password Wi-Fi, switch documentazione interattiva `API_DOCS`, permessi `0600` per `session.json`, autorizzazione Multi-DNS, verifica TLS sicura e enforcement `REQUIRE_LOCAL_AUTH`).
   * `@WillFulmer`: Generazione QR Code standard Wi-Fi per reti ospiti aperte senza password (#63), trasparenza canali di recapito Daily Digest (#64), personalizzazione colonne tabella client (#60) e check integrità database SQLite con backup a caldo `VACUUM INTO` (#74).
   * `@jonmacdonald`: Risoluzione lock contention SQLite, concorrenza asincrona con busy timeout a 60s (#62) ed elezione switch gateway in topologie complesse (#26).
-  * *Bug Hunters & Tester:* `@BaRaD5` (cache DNS locale), `@phutmacher` (elezione gateway), `@txrangersxx` (network ID resolver), `@nextlevel2023` (feedback login Amazon) e `u/djbills` (isolamento tag Docker Hub).
+  * *Bug Hunters & Tester:* `@BaRaD5` (cache DNS locale, IP pubblico WAN & DNS stantii Bridge Mode #115), `@davidpshaw` (Amazon OAuth2 PKCE #93), `@le0-o0o` (Firewall IPv6 & Ntfy #90), `@ncolon` e `@tef67` (elezione gateway Bridge Mode #105, #129), `@richlilly2004` (Pi-hole RFC 1123 #83 & PR Apprise #111), `@phutmacher` (elezione gateway), `@txrangersxx` (network ID resolver), `@nextlevel2023` (feedback login Amazon) e `u/djbills` (isolamento tag Docker Hub).
 * **Tassonomia Giuridica Standard:** Per tutelare pienamente la paternità intellettuale, l'architettura e il copyright dell'applicazione in capo all'autore esclusivo (**Enrico Flammini**), tutti i collaboratori sono designati esclusivamente con lo status standard di **Contributor** e le sezioni intitolate **"Community Feature Proposals & Feedback"**, escludendo qualsiasi dicitura ("co-designer") suscettibile di fraintendimenti di titolarità.
 
 ### 4.19 Hardening di Sicurezza & Vulnerability Remediation (4 GHSA Advisories)
@@ -573,6 +580,38 @@ A seguito di un Vulnerability Assessment sistematico sul codice sorgente condott
   * Disposizione verticale compatta con frequenza Wi-Fi (2.4 GHz, 5 GHz, 6 GHz) posizionata sopra il canale radio per massimizzare la visibilità orizzontale su display a risoluzione media.
   * 100% di parità garantita su 483 chiavi backend e 1312 chiavi frontend senza alcun testo inline, con validazione continua in `run_pre_release_tests.py` (1594 test superati).
 
+### 4.46 Release v1.7.0 — Devices Card View, Amazon OAuth2/PKCE, Echo Built-in, Bridge Mode, IPv6 Firewall, AI Assistant & 9 Lingue Europee
+* **Vista a Schede Dispositivi, Dettagli Modificabili & Card Dashboard Cliccabili (PR #107 - @todddube):**
+  * Interruttore Lista/Schede nella scheda Dispositivi con griglia compatta 3–4 colonne, animazione live durante il traffico e nome/IP cliccabili nell'elenco.
+  * Modale dettagli ampliato con cambio profilo cloud inline (`POST /api/devices/{mac}/profile`, protetto da `action_edit_devices`), selettore categoria basato su icone con Auto-detect reset, `reported_hostname`, produttore/modello, `last_active`, standard/larghezza Wi-Fi e aggiornamento immediato della cache RAM del poller (`BackgroundPoller._apply_device_metadata`) al salvataggio dei metadati.
+  * Card Home cliccabili (WAN Status con health bar e badge IPv6, Primary Gateway con nodi mesh online, Connected Clients per banda 6/5/2.4 GHz + cablati, Last Speed Test con sparkline) e **immagini ufficiali dei 20 modelli eero** (`app/static/img/products/`, helper `getEeroProductImage`) accanto a ciascun nodo mesh.
+* **Autenticazione Nativa Amazon OAuth2 / PKCE (Issue #93):**
+  * Flusso OpenID/PKCE (`S256`) basato su `device_auth_access` (`GET /api/auth/amazon/login-url`, `POST /api/auth/amazon/exchange`) con istruzioni guidate in 3 passaggi visibili subito nella modale di accesso in tutte le 9 lingue.
+* **Nodi Amazon Echo "eero Built-in" & Elezione Primary Gateway in Bridge Mode (Issues #96, #105, #129):**
+  * `reconcile_echo_extender_nodes` sintetizza i nodi virtuali Amazon Echo estensori (`eero Built-in` badge, correlazione IP LAN, persistenza `_known_echo_specs` tra cicli di polling, supporto stato presenza Home Assistant `home` sul device tracker e pulsante Restart nascosto).
+  * `_is_gateway_node` e `_normalize_eero_node` verificano con priorità i flag booleani nativi `is_primary_node: True` e `isPrimaryNode: True` (risolvendo le anomalie in configurazioni bridge a nodi multipli tutti cablati - Issue #129) e la presenza di neighbor LLDP upstream non-eero (`has_upstream_wan_lldp=True`) sulla porta WAN.
+* **Pi-hole v6, AdGuard Home, Custom/Split DNS & Resolver DNS IPv4-First (Issues #98, #99):**
+  * Unicità del proprietario IPv4 (`ip_owner`), pruning automatico dei lease riassegnati, ordinamento `AF_INET` IPv4-first in `dns_cache.py`, **Custom & Split DNS** nativo via UDP (`CUSTOM_DNS_SERVERS`, `CUSTOM_DNS_DOMAINS`), `_describe_dns_exception` con fallback al nome della classe e preservazione credenziali salvo cambio URL.
+* **Home Assistant MQTT (con Live Telemetry Interval & Purge Gone-Away), Multi-Notifier UI, AI Assistant, IPv6 Firewall, Tema 3-Stati & 9 Lingue (Issues #86, #90, #100-#104, #128):**
+  * Unità WAN `Mbit/s`, intervallo separato `MQTT_LIVE_INTERVAL` / `live_interval` (`publish_live_telemetry`), attributo `last_seen_connected`, cap tracker MQTT a `1000`, ri-pubblicazione discovery alla rinomina, pulizia automatica entità dimenticate o rimosse da eero ("gone-away" - Issue #128) con payload vuoto retained dopo 2 cicli consecutivi di assenza, UI completa per Telegram/Webhook/Discord/Pushover/Ntfy, verifica `band_steering` in `diagnostics_service.py`, AI Diagnostic Assistant SSE (`/api/network/assistant`), Placement Test (`/api/network/placement-test`), Guardian VPN (`/api/network/guardian-vpn`), registrazione nodo via seriale (`/api/network/eeros/register`), Firewall IPv6 (`/api/network/ipv6-firewall`), tema a 3 stati (Light/Dark/System), scorciatoia `Ctrl+K` e parità al 100% su 9 lingue europee (611 chiavi backend, 1463 chiavi frontend).
+* **Security Hardening & Enforcement Globale `REQUIRE_LOCAL_AUTH` (Advisory GHSA-r5vj-jfjp-m88q):**
+  * Middleware HTTP `enforce_local_auth` con allowlist pubblica `_LOCAL_AUTH_PUBLIC_ROUTES`, copertura RBAC completa (`require_permission` + ruolo `"__admin__"`), mascheramento segreti (`••••••••`) in `GET/POST /api/automations/notifications`, blocco link `//host` in `renderSimpleMarkdown` e validazione `_TRUSTED_PROXY_NETWORKS` in `get_client_ip` (1753/1753 test superati).
+* **Stabilizzazione Signal Quality & RSSI Historian, Discovery Iniziale Poller & Selettori UI (Issues #86, #110, #112, #113):**
+  * Normalizzazione RSSI dBm (`_parse_rssi_dbm` in `eero_client.py` e `parse_rssi_int` in `db.py`) per stringhe con unità (`"-78 dBm"`), float e dict annidati nel range `[-120, -1]`, più fallback live dai dispositivi wireless della cache del poller in `get_signal_overview(live_devices=...)` e `/api/metrics/signal/history`.
+  * Lock asincrono `_poll_lock` (`asyncio.Lock()`) in `BackgroundPoller` ed esclusione dei cicli Demo Mode/non autenticati da `_known_macs` e `known_devices` (con pulizia automatica in `init_db()`), garantendo `is_initial_discovery = True` al primo poll reale dopo il login.
+  * Sincronizzazione `<meta name="color-scheme" content="light dark">` + `document.documentElement.style.colorScheme` in `applyTheme()` e binding `:selected` esplicito sulle `<option>` `x-for` dei `<select>` Daily Digest (`digestSettings.hour`) e Signal Historian (`selectedSignalDeviceMac`).
+* **Dashboard Semplificata per Utenti Base & Estensione Permessi RBAC Granulari:**
+  * Modalità alternativa con toggle reattivo Base/Avanzata (memorizzato in `localStorage`), con impostazione automatica su Base per gli utenti con ruolo `viewer`.
+  * Schede top semplificate e private di dettagli tecnici (esclusi IP WAN/LAN, IPv6, subnet, DNS e firmware OS), con foto e riquadri hardware dei nodi eero ingranditi a 80×80 px (`w-20 h-20`), badge Gateway/Echo Built-in, interattività ripristinata su WAN Status (Health modal) e Client Connessi / conteggio nodi (apertura Dispositivi filtrati).
+  * Nuovi permessi granulari RBAC: `action_toggle_demo` (controllo/toggle modalità demo) e `action_change_language` (cambio lingua di sistema e interfaccia) con assegnazione predefinita all'amministratore e gestione nel catalogo utenti locali.
+* **IP Pubblico WAN, Double-NAT / CGNAT, Overlay di Manutenzione, Direzione Traffico Client & Stabilizzazione Build 5–8 (Issues #115, #117, #121, #132-#136, #142, #144, PR #137-#141, PR #146, PR #148):**
+  * Lookup IP pubblico esterno (`app/services/public_ip.py`, `GET /api/network/public-ip`, `PUBLIC_IP_LOOKUP=true`, cache 30 min) con rilevamento automatico Double-NAT / CGNAT (`100.64.0.0/10`), visualizzazione nella card WAN ogni volta che differisce dall'IP WAN riportato da eero (senza placeholder `0.0.0.0`) e numerazione build CI unificata su `BUILD_NUMBER` (#115, PR #140, PR #146).
+  * Overlay reattivo di manutenzione (`app/services/maintenance.py`, `/api/health`) durante il bootstrap o l'auto-riparazione SQLite con ricaricamento automatico a completamento (#117, PR #139), più propagazione automatica dell'header `Authorization: Bearer` in `window.fetch` e rimozione trasparente dei cookie `session_token` scaduti con `REQUIRE_LOCAL_AUTH=false` per prevenire pagine vuote da autenticati (PR #148).
+  * Normalizzazione prospettiva radio AP vs client (`tx_bytes` AP → `download_bytes` client, `rx_bytes` AP → `upload_bytes` client) su poller, Top Bandwidth Hogs, tabella/schede, ordinamento e riepiloghi consumi senza alterare lo schema SQLite (#144), affiancata da protezione anti-jitter sui contatori (#136, PR #137) e arricchimento nomi personalizzati nei Top Hogs (#133).
+  * Sonda permessi scrittura `app_sudo` per App Password Pi-hole v6 (#132) e preservazione incondizionata dei record DNS locali manuali tramite allowlist (#134).
+  * Flag persistente `is_echo_builtin` su `device_metadata` con toggle manuale (`🔊`) per gli estensori Echo a 0 client e risoluzione stato standby (#135), toolbar Dispositivi responsive per tablet/portrait (PR #138), protezione modale login da chiusura accidentale con 1Password (`@mousedown.self`, #142) e guida aggiornamenti automatici via Task Scheduler su Synology DSM (#121, PR #141).
+  * Rimozione della soglia 2.000 Mbps e dei filtri ISP generici dagli speed test WAN (`speedtest_service.py`, `poller.py`, `db.py`) con colonna esplicita `is_demo INTEGER DEFAULT 0` su `speedtests` e migrazione automatica per linee multi-gigabit (#154, Build 11).
+
 ---
 
 ## 5. Specifiche del Database SQLite (`metrics.db`)
@@ -621,6 +660,7 @@ Storico dei risultati dei test di velocità WAN eseguiti dal gateway eero e rati
 * `ping_under_load` (REAL)
 * `bufferbloat_grade` (TEXT) — A+, A, B, C, D, F
 * `bufferbloat_delta_ms` (REAL)
+* `is_demo` (INTEGER DEFAULT 0) — Provenienza esplicita `1=Demo/Mock`, `0=Reale` (#154)
 
 #### 4. `device_signal_history`
 Campionamenti continui dei parametri radio Wi-Fi dei client connessi.
@@ -803,7 +843,9 @@ Tutti gli endpoint rispondono in formato JSON con intestazione `application/json
 | **POST** | `/api/auth/logout` | Disconnette la sessione cloud e ripulisce la cache | Nessuno |
 | **GET** | `/api/network/list` | Elenco di tutte le reti dell'account e rete attiva (v1.5.0) | Nessuno |
 | **POST** | `/api/network/switch` | Switch dinamico a caldo della rete attiva (v1.5.0) | `{"network_id": "..."}` |
+| **GET** | `/api/health` | Stato operativo applicazione ed eventuale fase di manutenzione all'avvio / riparazione SQLite (v1.7.0 - #117) | Nessuno |
 | **GET** | `/api/network/overview` | Panoramica stato WAN, nodi mesh e Health Score | Nessuno |
+| **GET** | `/api/network/public-ip` | Indirizzo IPv4 pubblico esterno e rilevamento Double-NAT / CGNAT (v1.7.0 - #115) | `?force=true` opzionale |
 | **GET** | `/api/network/top-hogs` | Classifica dispositivi con maggior consumo dati (v1.5.0) | `?period=daily|weekly|monthly&limit=5` |
 | **GET** | `/api/network/health-breakdown` | Dettaglio diagnostico a 4 pilastri dell'Health Score | Nessuno |
 | **POST** | `/api/network/enrichment/neighbors` | Ingestion esterna mapping IP-MAC da AdGuard/cron (v1.6.0) | `{"source": "...", "mappings": [...]}` |
@@ -917,7 +959,11 @@ Tutti gli endpoint rispondono in formato JSON con intestazione `application/json
 | `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | Percorso socket Docker per consentire l'auto-update in-app |
 | `WATCHTOWER_URL` | `""` | URL opzionale webhook Watchtower per triggerare il pull dell'immagine |
 | `UPDATE_CHECK_INTERVAL_HOURS`| `6` | Frequenza controllo nuove versioni su Docker Hub (ore) |
-| `DASHBOARD_LANG` | `"en"` | Lingua predefinita della dashboard e delle notifiche Telegram: qualsiasi codice in `SUPPORTED_LANGUAGES` (`app/i18n.py`, attualmente `en`, `it`) |
+| `PUBLIC_IP_LOOKUP` | `true` | Se `true`, esegue lookup HTTPS multi-provider (cache 30 min) del vero IPv4 pubblico quando l'eero ha IP WAN privato/CGNAT (v1.7.0 - #115) |
+| `MQTT_LIVE_INTERVAL` | `0` | Intervallo rapido in secondi (`0` = disattivato) per la pubblicazione telemetria WAN live su MQTT (v1.7.0 - #104) |
+| `CUSTOM_DNS_SERVERS` | `""` | Server DNS locali separati da virgola per risoluzione FQDN interni nel container (v1.7.0 - #98) |
+| `CUSTOM_DNS_DOMAINS` | `""` | Regole split-DNS per dominio specifico, es. `*.casa.lan=192.168.4.13` (v1.7.0 - #98) |
+| `DASHBOARD_LANG` | `"en"` | Lingua predefinita della dashboard e delle notifiche: qualsiasi codice in `SUPPORTED_LANGUAGES` (`en`, `it`, `fr`, `es`, `de`, `nl`, `pt`, `pl`, `el`) |
 | `CORS_ORIGINS` | `""` | Origini consentite per chiamate Cross-Origin (separate da virgola, es. `http://localhost:3000`) |
 | `API_DOCS` | `false` | Se `true`, abilita la documentazione interattiva Swagger UI (`/docs`, `/redoc`, `/openapi.json`) |
 
@@ -1134,6 +1180,69 @@ Questa sezione documenta le cause radice dei bug riscontrati durante lo sviluppo
 * **Sintomo:** Su schermi a media risoluzione o finestre browser ridimensionate, la tabella dispositivi richiedeva uno scroll orizzontale marcato per visualizzare tutte le colonne.
 * **Causa Radice:** La banda di frequenza Wi-Fi (2.4 GHz, 5 GHz, 6 GHz) e il numero di canale radio occupavano due colonne separate o erano disposti orizzontalmente con spaziatura eccessiva.
 * **Risoluzione:** Riorganizzato il template Alpine.js in `index.html` e `styles.css` per impilare verticalmente la frequenza Wi-Fi direttamente sopra il numero di canale in un'unica cella compatta, preservando chiarezza e riducendo l'ingombro orizzontale.
+
+### Issue #90 — Notification Settings Persistence with Local Auth & IPv6 Pinhole 404 (@le0-o0o)
+* **Sintomo:** Salvataggio delle configurazioni di notifica (Ntfy, Telegram, ecc.) che si resettavano al reload con autenticazione locale attiva (`REQUIRE_LOCAL_AUTH=true`), ed errore HTTP 404 sul recupero delle regole firewall pinhole IPv6.
+* **Causa Radice:** Nel frontend `app.js` le chiamate REST di notifica e automazione erano prive di `getAuthHeaders()`, scatenando un rifiuto 401 trasparente; in `eero_client.py` l'endpoint `/firewall_rules` veniva invocato prima della risoluzione del `current_network_id` generando una doppia barra (`//firewall_rules`) e falliva sulle reti in Bridge Mode dove il firewall cloud è disattivato.
+* **Risoluzione:** Aggiunti gli header di autenticazione e toast esplicito in `app.js`; introdotta risoluzione preventiva del `network_id`, sanitizzazione da slash, fallback ad endpoint alternativi e messaggio informativo per la Bridge Mode.
+
+### Issue #132 — Pi-hole v6 App Password Read-Only Session Sync Failure (@SecurityJon)
+* **Sintomo:** Il test di connessione verso Pi-hole v6 aveva esito positivo ("Test Connection" verde), ma la sincronizzazione dei client DNS falliva con errore HTTP 403 (`Unable to change configuration (read-only)`).
+* **Causa Radice:** In Pi-hole v6, le sessioni create tramite App Password sono vincolate per impostazione predefinita alla sola lettura (`webserver.api.app_sudo = false`). Le chiamate `GET` (test di connettività) hanno esito positivo, mentre le scritture `PATCH` o `PUT` su `/api/config/*` vengono respinte da `pihole-FTL`.
+* **Risoluzione:** Implementata sonda non distruttiva di scrittura in `_test_pihole` per segnalare immediatamente le sessioni in sola lettura; interruzione immediata con errore descrittivo `dns.pihole_v6_readonly_error` in `_sync_single_pihole`; aggiornamento dei placeholder e delle traduzioni in tutte le 9 lingue per chiarire l'uso della Password Web di amministrazione (oppure App Password con `app_sudo`).
+
+### Issue #133 — Top Bandwidth Hogs Overview Ignoring Custom Device Names (@SecurityJon)
+* **Sintomo:** Nella card panoramica "Top Bandwidth Hogs" alcuni dispositivi mostravano il loro indirizzo MAC grezzo (es. `b2:88:...`) anziché il nickname eero o il nome personalizzato assegnato localmente, mentre il modale di dettaglio mostrava correttamente il nome amichevole.
+* **Causa Radice:** Nelle query aggregate SQLite (`GROUP BY mac_address`) sulle tabelle `device_usage_history` e `device_usage_hourly`, SQLite estraeva un valore arbitrario della colonna non aggregata `hostname` (spesso il primo campione memorizzato al join iniziale prima che l'apparato venisse nominato). Inoltre, l'endpoint `/api/network/top-hogs` restituiva i record senza arricchirli con la cache in tempo reale del poller o con `device_metadata`.
+* **Risoluzione:** Introdotta `LEFT JOIN` con `device_metadata` e clausola `COALESCE(m.custom_name, h.hostname, h.mac_address)` nelle query aggregate; arricchimento puntuale con la cache live dei dispositivi (`nickname`, `custom_name`, `hostname`) e con `device_metadata` nell'endpoint del router; inversione delle priorità in fase di ingestione campioni (`record_device_usage_samples`).
+
+### Issue #134 — Pi-hole Integration Overwrites Custom Local Records (@SecurityJon)
+* **Sintomo:** Con la sincronizzazione Pi-hole e l'opzione "Pruning Intelligente IP" (`prune_stale_ips`) abilitata, i record DNS locali personalizzati creati manualmente in Pi-hole che puntavano a IP della LAN (es. alias o CNAME come `plex.home` o `vault.home` verso il server NAS) venivano rimossi durante il sync.
+* **Causa Radice:** In `_sync_single_pihole`, la logica eseguiva un controllo inverso `if prune_stale and e_ip in active_ip_to_host: stale_records.append(...)` per Pi-hole v6 e un corrispondente `DELETE` per Pi-hole v5. Poiché più domini possono puntare legittimamente allo stesso IP LAN, ogni dominio non corrispondente al nome eero primario veniva erroneamente classificato come obsoleto ed eliminato.
+* **Risoluzione:** Rimozione integrale del controllo inverso; applicazione del principio di allowlist esclusiva: solo i record il cui dominio fa parte dei target gestiti da eero (e il cui IP è cambiato) vengono potati; tutti i record DNS locali non gestiti, alias e CNAME vengono sempre preservati incondizionatamente.
+
+### Issue #131 — Home / Guest Network Device Separation (@SecurityJon)
+* **Sintomo:** La dashboard e l'integrazione Home Assistant non distinguevano visivamente né funzionalmente i dispositivi collegati alla rete Wi-Fi Ospiti rispetto alla rete principale.
+* **Risoluzione Pianificata (v1.8.1):** Estrazione del flag `is_guest` in `_normalize_device()`, badge visivo e filtro rapido nella UI Dispositivi, e pubblicazione dell'attributo `is_guest` nel topic MQTT per consentire automazioni di presenza in Home Assistant.
+
+### Issue #115, PR #140 & PR #146 — Public WAN IP, Double-NAT / CGNAT, Null WAN IP & Bridge DNS Suppression (@BaRaD5 / @todddube)
+* **Sintomo:** In topologie Bridge Mode o con router/ONT ISP a monte in doppio NAT o CGNAT, il campo IP WAN mostrava unicamente l'indirizzo privato della LAN intermedia (`192.168.x.x` / `100.64.x.x`) o `null` (con riga Public IP nascosta se `eero_wan_ip` era `null`); inoltre, passando una rete da Router a Bridge Mode (o DNS da Custom ad Automatic), il cloud eero conservava vecchi server `dns.custom` nel payload che continuavano a comparire sulla card Primary Gateway.
+* **Risoluzione:** Introdotto `app/services/public_ip.py` ed endpoint `GET /api/network/public-ip` (configurabile via `PUBLIC_IP_LOOKUP`, con `""` trattato come `true`, cache 30m, campo diagnostico `lookup_error`, risoluzione primaria per-rete via `eero_cloud` `ip`/`geo_ip` e fallback HTTPS su `ipify`, `icanhazip`, AWS `checkip`), visualizzazione sulla card WAN ogni volta che l'IP pubblico differisce dall'IP WAN di eero (con refresh istantaneo al cambio rete), soppressione dei server DNS stantii in Bridge/Auto mode (`is_bridge_mode: true` con riga `DNS:` nascosta in Bridge Mode) e unificazione della numerazione build Docker di `main` sul file `BUILD_NUMBER` (PR #146, Build 9).
+
+### Issue #117 & PR #139 — Startup & SQLite Repair Maintenance Overlay (@stevehoek / @todddube)
+* **Sintomo:** Durante avvii su database SQLite di grandi dimensioni o cicli di auto-riparazione (`repair_if_malformed`), il server non rispondeva subito o restituiva errori temporanei facendo sembrare il container bloccato.
+* **Risoluzione:** Avvio asincrono non bloccante in `app/main.py` coordinato da `app/services/maintenance.py`: `/api/health` resta immediatamente raggiungibile esponendo la fase di manutenzione corrente, mentre il frontend mostra un overlay dedicato con ricaricamento automatico al termine.
+
+### Issue #135, PR #149 & PR #150 — Echo "eero Built-in" Standby Status, Zero-Client Persistence & Save Refresh (@markharrison / @todddube)
+* **Sintomo:** Alcuni speaker Amazon Echo standard venivano inclusi erroneamente tra i nodi mesh, mentre veri estensori Echo Built-in con 0 client collegati potevano risultare offline o scomparire dalla topologia; inoltre al salvataggio del toggle `🔊 Built-in Echo Extender` compariva l'errore `"Save Error: this.fetchMeshNodes is not a function"`.
+* **Risoluzione:** Ristretta l'inferenza ai soli nodi proxied/extender confermati, verificato `wireless_mode` e connettività stazione per distinguere lo standby dall'offline, introdotto il flag persistente `is_echo_builtin` su `device_metadata` con toggle manuale (`🔊`) nel modale dispositivo e sostituita in `saveDeviceMetadata()` la chiamata inesistente `this.fetchMeshNodes()` con `this.fetchOverview()` (aggiungendo il test statico `TestIssue135FrontendMethodCalls` su tutti i metodi `this.<method>()` di `app.js`).
+
+### Issue #136 & PR #137 — Bandwidth Counter Reset Jitter Spike (@RowdyAtl / @Huyvux12)
+* **Sintomo:** Piccole oscillazioni all'indietro dei contatori cumulativi di traffico riportati dal cloud venivano interpretate come reset completi del contatore, sommando l'intero valore assoluto e gonfiando i consumi storici.
+* **Risoluzione:** In `db.py` (`counter_delta()`) vengono trattati come reset hardware solo i cali netti significativi sotto il 10% del valore massimo osservato, ignorando il jitter minore e azzerando il delta sui campioni singoli iniziali.
+
+### Issue #142 — 1Password Autofill Closing Local Login Modal (@DannyFeliz)
+* **Sintomo:** Cliccando sul menu di riempimento automatico di 1Password sopra la modale di login locale, il rilascio del mouse all'esterno del riquadro faceva scattare `@click.self` sul backdrop chiudendo la modale.
+* **Risoluzione:** Sostituito `@click.self` con `@mousedown.self` sullo sfondo della modale di login.
+
+### Issue #144 — Reversed Upload and Download Totals in Top Hogs & Devices (@rvs007 / @SecurityJon / @jpatchMC)
+* **Sintomo:** I volumi di Download e Upload apparivano invertiti nella card Top Bandwidth Hogs, nell'elenco/schede dispositivi e nei totali del modale dispositivo.
+* **Nota Storica & Verifica Empirica (#151):** In Build 5 la mappatura era stata inizialmente invertita ipotizzando una prospettiva radio AP (`tx_bytes` = Download, `rx_bytes` = Upload); la successiva verifica controllata su download reale da ~1 GB documentata nella **Issue #151** ha dimostrato che il cloud eero espone i contatori già dalla prospettiva del client (`rx_bytes` = **Download**, `tx_bytes` = **Upload**), ripristinata in Build 10.
+
+### Issue #151 — Top Bandwidth Hogs 24h `MAX−MIN`, Ranking Lifetime, Timestamp Misti & Direzione Client DL/UL (@RowdyAtl)
+* **Sintomo:** Dopo la PR #137, le viste a 7 e 30 giorni usavano `device_usage_hourly`, ma la vista **"Last 24h" (`period="daily"`)** continuava a mostrare valori gonfiati o sottostimati in presenza di reset, ordinava i dispositivi in base al contatore lifetime (`MAX(rx)+MAX(tx)`), invertiva Download e Upload rispetto al client reale e includeva dispositivi a `0 B` su `/api/network/top-hogs`.
+* **Causa Radice:** `get_top_bandwidth_hogs(period="daily")` calcolava `MAX(counter) - MIN(counter)` su SQL invece di scorrere i campioni con `counter_delta()`, tagliava i risultati con `ORDER BY MAX(rx)+MAX(tx) DESC LIMIT ?`, confrontava stringhe timestamp miste (`"YYYY-MM-DD HH:MM:SS"` vs ISO `"...T...Z"`) con ordinamento ASCII (`' ' < 'T'`) e ometteva il filtro `< 1 KB` presente in `/api/metrics/top-hogs`.
+* **Risoluzione (Build 10):** Scorrimento cronologico per dispositivo con `counter_delta()` anche su `period="daily"`, normalizzazione dei timestamp via `_normalize_ts()` e `replace(replace(timestamp, 'T', ' '), 'Z', '')` (sia in `get_top_bandwidth_hogs` che in `get_device_usage_history`), ordinamento/`LIMIT` in Python sul delta effettivo del periodo, riallineamento uniforme client-side `download_bytes = rx_bytes` / `upload_bytes = tx_bytes` su backend e frontend, filtro `< 1024 B` su `/api/network/top-hogs` senza fallback a contatori lifetime e test di regressione in `tests/test_issue_151_top_hogs_daily.py`.
+
+### PR #148 — Stale Session Cookie Blanking Dashboard Views while Signed In (@todddube)
+* **Sintomo:** Con `REQUIRE_LOCAL_AUTH=false` (default), se nel browser restava un cookie `session_token` scaduto mentre `localStorage` conteneva un token Bearer valido (riscontrato su Synology + Safari), `/api/auth/local/me` mostrava l'utente regolarmente autenticato, ma la pagina Dispositivi e le altre viste apparivano completamente vuote.
+* **Causa Radice:** Le chiamate `fetch` dirette (`/api/devices`, `/api/network/overview`) inviavano solo il cookie senza header `Authorization`, ricevendo `401 Invalid or expired session` da `require_permission`.
+* **Risoluzione:** Il wrapper globale `window.fetch` in `app.js` allega ora il token Bearer salvato a tutte le chiamate same-origin `/api/*`, e `require_permission` in `dependencies.py` ignora ed elimina (`delete_cookie`) i cookie `session_token` non validi quando giungono senza header/query token e `REQUIRE_LOCAL_AUTH` è disattivato.
+
+### Issue #154 — Legitimate Multi-Gigabit (> 2 Gbps) Speed Tests Discarded & Deleted (@mcaptur)
+* **Sintomo:** Su connessioni multi-gigabit > 2.000 Mbps (es. 2,5 Gbps), gli speed test completavano correttamente ma venivano scartati con `id=0`, sparivano dai grafici storici, dalle statistiche, dall'analisi SLA ISP e dagli export CSV/JSON, e venivano eliminati dal DB ad ogni riavvio.
+* **Causa Radice:** `speedtest_service.py` (`down > 2000.0`), `poller.py` (`down_val > 2000.0` e filtri substring `"TIM FTTH"` / `"Fastweb"`) e `db.py` (`purge_all_mock_data()`, `get_speedtests()`, `get_speedtest_stats()`, `get_isp_sla_analytics()`, `get_speedtests_for_export()` con `AND download_mbps <= 2000` / `OR download_mbps > 2000`) classificavano come demo i record reali in base alla velocità misurata anziché alla provenienza della sessione.
+* **Risoluzione (Build 11):** Aggiunta la colonna `is_demo INTEGER DEFAULT 0` con migrazione `ALTER TABLE` idempotente su `speedtests`, centralizzati i predicati `_SPEEDTEST_DEMO_WHERE` / `_SPEEDTEST_REAL_WHERE` privi di limiti di banda e di blacklist ISP generiche, e basata `is_demo` / `is_mock_test` esclusivamente sul contesto reale autenticato (con suite `tests/test_issue_154_multigig_speedtest.py` da 1 a 10 Gbps).
 
 ---
 

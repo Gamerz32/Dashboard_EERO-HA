@@ -2,17 +2,22 @@ import logging
 import random
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.config import settings
 from app.i18n import log_event
+from app.routers.dependencies import require_permission
 from app.services.db import db_service
 from app.services.poller import background_poller
 from app.services.eero_client import eero_client
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/metrics", tags=["Metrics & Bandwidth Historian"])
+router = APIRouter(
+    prefix="/api/metrics",
+    tags=["Metrics & Bandwidth Historian"],
+    dependencies=[Depends(require_permission("view_topology"))],
+)
 
 
 @router.get("/realtime")
@@ -148,6 +153,8 @@ async def get_top_bandwidth_hogs(
             "custom_icon": item.get("custom_icon", "device"),
             "category": item.get("category", "Altro"),
             "total_bytes": tot_b,
+            "download_bytes": rx_b,
+            "upload_bytes": tx_b,
             "total_gb": round(tot_gb, 2) if tot_gb >= 0.01 else round(tot_mb / 1024.0, 4),
             "display_consumption": disp_tot,
             "rx_display": disp_rx,
@@ -212,14 +219,25 @@ async def get_signal_overview():
             }
 
         # Rileva i MAC dei dispositivi wireless attualmente connessi dalla cache del poller
-        cached_devs = background_poller.cached_devices or []
+        cached_devs = list(background_poller.cached_devices or [])
+        if not cached_devs and getattr(eero_client, "is_authenticated", False):
+            try:
+                cached_devs = await eero_client.get_devices()
+            except Exception:
+                cached_devs = []
         active_wireless_macs = {
             str(d.get("mac") or d.get("mac_address") or "").lower().strip()
             for d in cached_devs
-            if d.get("connected") and d.get("wireless")
+            if d.get("connected")
+            and d.get("wireless") is not False
+            and str(d.get("connection_type") or "").lower() != "wired"
         }
         active_set = active_wireless_macs if active_wireless_macs else None
-        overview = await db_service.get_signal_overview(is_demo=0, active_macs=active_set)
+        overview = await db_service.get_signal_overview(
+            is_demo=0,
+            active_macs=active_set,
+            live_devices=cached_devs,
+        )
         return {
             "status": "success",
             "overview": overview
@@ -281,6 +299,25 @@ async def get_device_signal_history(
             }
 
         history = await db_service.get_device_signal_history(mac_address=mac, range_hours=hours, is_demo=0)
+        if not history:
+            mac_target = str(mac or "").lower().strip()
+            for ld in (background_poller.cached_devices or []):
+                ld_mac = str(ld.get("mac") or ld.get("mac_address") or "").lower().strip()
+                if ld_mac == mac_target:
+                    rssi_int = db_service.parse_rssi_int(
+                        ld.get("signal_rssi") if ld.get("signal_rssi") is not None else (ld.get("rssi") if ld.get("rssi") is not None else ld.get("signal"))
+                    )
+                    if rssi_int is not None:
+                        history = [{
+                            "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            "mac_address": mac.upper(),
+                            "hostname": ld.get("custom_name") or ld.get("nickname") or ld.get("hostname") or mac.upper(),
+                            "signal_rssi": rssi_int,
+                            "frequency_band": ld.get("frequency_band") or ld.get("wireless_band") or "Wi-Fi",
+                            "channel": ld.get("channel"),
+                            "connected_eero_name": ld.get("connected_eero_name") or "",
+                        }]
+                    break
         return {
             "status": "success",
             "mac_address": mac.upper(),

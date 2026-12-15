@@ -149,9 +149,9 @@ async def run_all_tests():
         res = await client.get("/api/automations/notifications")
         runner.assert_true(res.status_code == 200, "Endpoint GET /api/automations/notifications risponde HTTP 200")
         notif_data = res.json()
-        runner.assert_true("AAFakeDemoTelegramBotToken_Example" in notif_data.get("telegram_bot_token", ""), "Token Telegram in Demo è fittizio (AAFakeDemo...)")
+        runner.assert_true(notif_data.get("telegram_bot_token") == "••••••••" and notif_data.get("has_telegram_bot_token") is True, "Token Telegram in Demo è mascherato (has_telegram_bot_token=True)")
         runner.assert_true(notif_data.get("telegram_chat_id") == "-1001234567890", "Chat ID Telegram in Demo è fittizio (-1001234567890)")
-        runner.assert_true("demo-webhook.lan" in notif_data.get("webhook_url", ""), "Webhook URL in Demo è fittizio (demo-webhook.lan)")
+        runner.assert_true(notif_data.get("webhook_url") == "••••••••" and notif_data.get("has_webhook_url") is True, "Webhook URL in Demo è mascherato (has_webhook_url=True)")
 
         # Test invio notifiche in Demo (nessuna chiamata HTTP a Telegram / Webhook)
         res = await client.post("/api/automations/notifications/test")
@@ -702,6 +702,25 @@ async def run_all_tests():
         runner.assert_true(meta_saved.get("custom_name") == "PlayStation 5 Pro", "Nome personalizzato salvato con successo")
         runner.assert_true(meta_saved.get("category") == "Gaming", "Categoria salvata con successo")
 
+        # Il salvataggio aggiorna subito la cache RAM: GET /api/devices riflette la modifica senza attendere il polling
+        saved_meta_cache = background_poller.cached_devices
+        background_poller.cached_devices = [{
+            "mac": "11:22:33:44:55:66", "hostname": "MacBook Test", "connected": True,
+            "category": "Computer", "custom_icon": "laptop",
+            "default_category": "Computer", "default_icon": "laptop"
+        }]
+        try:
+            await client.post("/api/devices/11:22:33:44:55:66/metadata", json={"category": "Gaming", "custom_icon": "gamepad", "custom_notes": "qa"})
+            cached_dev = next((d for d in (await client.get("/api/devices")).json().get("devices", []) if d.get("mac") == "11:22:33:44:55:66"), {})
+            runner.assert_true(cached_dev.get("category") == "Gaming" and cached_dev.get("custom_icon") == "gamepad" and cached_dev.get("custom_notes") == "qa",
+                               f"Elenco dispositivi aggiornato subito dopo il salvataggio metadati (ottenuto: {cached_dev.get('category')}/{cached_dev.get('custom_icon')})")
+            await client.post("/api/devices/11:22:33:44:55:66/metadata", json={"category": "Altro", "custom_icon": "device"})
+            cached_dev = next((d for d in (await client.get("/api/devices")).json().get("devices", []) if d.get("mac") == "11:22:33:44:55:66"), {})
+            runner.assert_true(cached_dev.get("category") == "Computer" and cached_dev.get("custom_icon") == "laptop",
+                               f"Ripristino automatico torna alla categoria/icona eero nella cache (ottenuto: {cached_dev.get('category')}/{cached_dev.get('custom_icon')})")
+        finally:
+            background_poller.cached_devices = saved_meta_cache
+
         # Switch back to Live
         res = await client.post("/api/auth/mode", json={"demo": False})
         runner.assert_true(res.status_code == 200, "Ritorno a Live Mode risponde HTTP 200")
@@ -1132,7 +1151,7 @@ async def run_all_tests():
         runner.assert_true(check_res.status_code == 200, "Endpoint GET /api/system/update/check risponde HTTP 200")
         check_data = check_res.json()
         runner.assert_true(check_data.get("status") == "success", "Stato update check è 'success'")
-        runner.assert_true(check_data.get("current_version") == "1.6.2", f"Versione corrente rilevata è 1.6.2 (ottenuta: {check_data.get('current_version')})")
+        runner.assert_true(check_data.get("current_version") == "1.7.0", f"Versione corrente rilevata è 1.7.0 (ottenuta: {check_data.get('current_version')})")
         runner.assert_true("cli_command" in check_data, "Comando CLI assistito presente nel payload di update")
 
         # 2. Test Endpoint /api/system/update/trigger (modalità manuale/assistita in test env)
@@ -2209,7 +2228,7 @@ async def run_all_tests():
         # 7. Test Manuale In-App & Package Versioning (v1.6.0)
         import importlib
         app_pkg = importlib.import_module("app")
-        runner.assert_true(getattr(app_pkg, "__version__", None) == "1.6.2", f"app.__version__ è '1.6.2' (trovato: {getattr(app_pkg, '__version__', None)})")
+        runner.assert_true(getattr(app_pkg, "__version__", None) == "1.7.0", f"app.__version__ è '1.7.0' (trovato: {getattr(app_pkg, '__version__', None)})")
         res_man_it = await client.get("/api/manual/sections?lang=it")
         runner.assert_true(res_man_it.status_code == 200, "GET /api/manual/sections?lang=it risponde HTTP 200")
         runner.assert_true(res_man_it.json().get("count") >= 10, f"Manuale IT contiene almeno 10 sezioni complete (trovate: {res_man_it.json().get('count')})")
@@ -2217,11 +2236,11 @@ async def run_all_tests():
         runner.assert_true(res_man_en.status_code == 200, "GET /api/manual/sections?lang=en risponde HTTP 200")
         runner.assert_true(res_man_en.json().get("count") >= 10, f"Manuale EN contiene almeno 10 sezioni complete (trovate: {res_man_en.json().get('count')})")
         res_ch_it = await client.get("/api/manual/changelog?lang=it")
-        runner.assert_true(res_ch_it.json().get("version") == "1.6.2", "Versione restituita da changelog IT è 1.6.2")
-        runner.assert_true("## v1.6.2" in res_ch_it.json().get("content", ""), "Changelog in-app IT include la release v1.6.2")
+        runner.assert_true(res_ch_it.json().get("version") == "1.7.0", "Versione restituita da changelog IT è 1.7.0")
+        runner.assert_true("## v1.7.0" in res_ch_it.json().get("content", ""), "Changelog in-app IT include la release v1.7.0")
         res_ch_en = await client.get("/api/manual/changelog?lang=en")
-        runner.assert_true(res_ch_en.json().get("version") == "1.6.2", "Versione restituita da changelog EN è 1.6.2")
-        runner.assert_true("## v1.6.2" in res_ch_en.json().get("content", ""), "Changelog in-app EN include la release v1.6.2")
+        runner.assert_true(res_ch_en.json().get("version") == "1.7.0", "Versione restituita da changelog EN è 1.7.0")
+        runner.assert_true("## v1.7.0" in res_ch_en.json().get("content", ""), "Changelog in-app EN include la release v1.7.0")
 
         # 8. Test Build Number & Full Versioning (es. '1.6.0 build 1')
         runner.assert_true(hasattr(settings, "build_number") and bool(settings.build_number), "settings.build_number configurato")
@@ -2760,6 +2779,21 @@ async def run_all_tests():
         # Operatore NON ha 'action_toggle_guest' -> richiesta bloccata con HTTP 403 Forbidden!
         res_guest_op = await client.post("/api/network/guest", json={"enabled": True}, headers=op_headers)
         runner.assert_true(res_guest_op.status_code == 403, "Operatore privo di 'action_toggle_guest' bloccato su /network/guest con HTTP 403 Forbidden")
+
+        # Operatore NON ha 'action_toggle_demo' -> richiesta bloccata con HTTP 403 Forbidden!
+        res_demo_op = await client.post("/api/auth/mode", json={"demo": True}, headers=op_headers)
+        runner.assert_true(res_demo_op.status_code == 403, "Operatore privo di 'action_toggle_demo' bloccato su /api/auth/mode con HTTP 403 Forbidden")
+
+        # Operatore NON ha 'action_change_language' -> richiesta bloccata con HTTP 403 Forbidden!
+        res_lang_op = await client.post("/api/system/language", json={"language": "en"}, headers=op_headers)
+        runner.assert_true(res_lang_op.status_code == 403, "Operatore privo di 'action_change_language' bloccato su /api/system/language con HTTP 403 Forbidden")
+
+        # Admin ha sempre accesso a /api/auth/mode e /api/system/language di default
+        res_demo_admin = await client.post("/api/auth/mode", json={"demo": True}, headers=admin_headers)
+        runner.assert_true(res_demo_admin.status_code == 200, "Admin accede con successo a /api/auth/mode (HTTP 200)")
+
+        res_lang_admin = await client.post("/api/system/language", json={"language": "it"}, headers=admin_headers)
+        runner.assert_true(res_lang_admin.status_code == 200, "Admin imposta con successo la lingua di sistema su /api/system/language (HTTP 200)")
 
         # Richiesta con token Bearer corrotto/falso -> HTTP 401 Unauthorized
         res_fake_token = await client.post("/api/network/reboot", headers={"Authorization": "Bearer FakeInvalidToken12345"})
@@ -3315,7 +3349,7 @@ async def run_all_tests():
 
         # Test 5b: Endpoints API Manutenzione Notturna
         # GET /api/automations/nightly-maintenance
-        res_nm_get = await client.get("/api/automations/nightly-maintenance")
+        res_nm_get = await client.get("/api/automations/nightly-maintenance", headers=adm_hdr)
         runner.assert_true(res_nm_get.status_code == 200, "GET /api/automations/nightly-maintenance risponde HTTP 200")
         runner.assert_true("settings" in res_nm_get.json(), "Risposta include impostazioni correnti")
 
@@ -3332,7 +3366,7 @@ async def run_all_tests():
             headers=adm_hdr
         )
         runner.assert_true(res_nm_save.status_code == 200, "POST /api/automations/nightly-maintenance risponde HTTP 200")
-        saved_nm = (await client.get("/api/automations/nightly-maintenance")).json().get("settings", {})
+        saved_nm = (await client.get("/api/automations/nightly-maintenance", headers=adm_hdr)).json().get("settings", {})
         runner.assert_true(saved_nm.get("enabled") is True, "enabled salvato")
         runner.assert_true(saved_nm.get("time") == "03:30", "orario 03:30 salvato")
         runner.assert_true(saved_nm.get("auto_reboot") is True, "auto_reboot salvato")
@@ -3744,8 +3778,8 @@ async def run_all_tests():
         runner.assert_true(retention_worker.last_run is not None, "retention_worker._last_run aggiornato")
 
         # 9. Test Endpoints REST API
-        # GET /api/system/database/stats (Accessibile)
-        res_db_stats = await client.get("/api/system/database/stats")
+        # GET /api/system/database/stats (Accessibile ad admin)
+        res_db_stats = await client.get("/api/system/database/stats", headers=adm_hdr)
         runner.assert_true(res_db_stats.status_code == 200, "GET /api/system/database/stats risponde HTTP 200")
         stats_payload = res_db_stats.json()
         runner.assert_true("size_mb" in stats_payload, "Risposta stats include 'size_mb'")
@@ -3842,6 +3876,8 @@ async def run_all_tests():
         # Gating RBAC can(...) sui pulsanti amministrativi nel menu
         runner.assert_true("can('action_manage_users')" in index_html, "Voce 'Gestione Utenti' protetta da can('action_manage_users')")
         runner.assert_true("can('action_system_backup')" in index_html, "Voce 'Backup & Ripristino' protetta da can('action_system_backup')")
+        runner.assert_true("can('action_toggle_demo')" in index_html, "Pulsante 'Modalità Demo' protetto da can('action_toggle_demo')")
+        runner.assert_true("can('action_change_language')" in index_html, "Selettore lingua protetto da can('action_change_language')")
 
         # Verifica elementi UI Modulo 3 in index.html
         runner.assert_true("telemetryStale" in index_html or "telemetryAuthExpired" in index_html, "Banner Telemetry Resilience (Issue #55) integrato in index.html")
@@ -4264,7 +4300,7 @@ async def run_all_tests():
         runner.assert_true(len(config_msgs_second) == 0, "Discovery config deduplicata e non ripubblicata inutilmente (Issue #92)")
 
         # 2. Test Prometheus / OpenMetrics (/metrics & /api/metrics/prometheus)
-        res_prom_root = await client.get("/metrics")
+        res_prom_root = await client.get("/metrics", headers=adm_hdr)
         runner.assert_true(res_prom_root.status_code == 200, "GET /metrics root risponde HTTP 200")
         runner.assert_true("text/plain" in res_prom_root.headers.get("content-type", ""), "GET /metrics restituisce Content-Type text/plain")
         prom_text = res_prom_root.text
@@ -4278,7 +4314,7 @@ async def run_all_tests():
         runner.assert_true("eero_bufferbloat_grade_numeric" in prom_text, "Metriche Prometheus includono eero_bufferbloat_grade_numeric")
         runner.assert_true("eero_bandwidth_rx_bytes_total" in prom_text, "Metriche Prometheus includono eero_bandwidth_rx_bytes_total")
 
-        res_prom_api = await client.get("/api/metrics/prometheus")
+        res_prom_api = await client.get("/api/metrics/prometheus", headers=adm_hdr)
         runner.assert_true(res_prom_api.status_code == 200, "GET /api/metrics/prometheus risponde HTTP 200")
         runner.assert_true("eero_wan_download_mbps" in res_prom_api.text, "GET /api/metrics/prometheus contiene metriche corrette")
 
@@ -4424,6 +4460,7 @@ async def run_all_tests():
         known_map = await db_service.get_all_known_devices_map()
         runner.assert_true(isinstance(known_map, dict), "db_service.get_all_known_devices_map() ritorna un dizionario")
 
+        client.cookies.clear()
         res_devs = await client.get("/api/devices")
         runner.assert_true(res_devs.status_code == 200, "GET /api/devices risponde HTTP 200")
         dev_payload = res_devs.json()
@@ -5369,7 +5406,7 @@ async def run_all_tests():
 
             sw_js_path = Path("app/static/sw.js")
             sw_js_content = sw_js_path.read_text(encoding="utf-8")
-            runner.assert_true("eero-dashboard-v1.6.2" in sw_js_content, "Service Worker CACHE_NAME aggiornato a v1.6.2 per invalidazione cache obsoleta")
+            runner.assert_true("eero-dashboard-v1.7.0" in sw_js_content, "Service Worker CACHE_NAME aggiornato a v1.7.0 per invalidazione cache obsoleta")
 
         finally:
             # Ripristina stato originale eero_client
@@ -5505,7 +5542,7 @@ async def run_all_tests():
         # 4. Anti-XSS Link Sanitization in Markdown Parser
         app_js_text = Path("app/static/js/app.js").read_text(encoding="utf-8")
         runner.assert_true("cleanHref = (href || '').trim()" in app_js_text, "app.js sanitizza href dei link markdown")
-        runner.assert_true("/^(?:https?:\\/\\/|mailto:|\\/|#)/i.test(cleanHref)" in app_js_text, "app.js consente solo protocolli web sicuri (http, https, mailto, /, #)")
+        runner.assert_true("/^(?:https?:\\/\\/|mailto:|\\/(?!\\/)|#)/i.test(cleanHref)" in app_js_text, "app.js consente solo protocolli web sicuri (http, https, mailto, /, #)")
         runner.assert_true("<span class=\"text-sky-400 font-medium\">${label}</span>" in app_js_text, "app.js neutralizza protocolli pericolosi (es. javascript:) in span non cliccabili")
 
         # 5. Anti-Stored XSS in AI Diagnostic Summary
@@ -5612,7 +5649,7 @@ async def run_all_tests():
 
         en_condensed = extract_condensed_changelog("1.6.2", raw_notes=gh_body_en, lang="en")
         it_condensed = extract_condensed_changelog("1.6.2", raw_notes=gh_body_en, lang="it")
-        runner.assert_true(en_condensed == ["🛡️ Security Hardening", "🏷️ Pi-hole RFC 1123 Fix"], f"Condensed changelog EN estratto dal corpo GitHub (ottenuto: {en_condensed})")
+        runner.assert_true(en_condensed == ["Security Hardening", "Pi-hole RFC 1123 Fix"], f"Condensed changelog EN estratto dal corpo GitHub (ottenuto: {en_condensed})")
         runner.assert_true(any("Parità Completa Traduzioni" in h for h in it_condensed), "Condensed changelog IT estratto da changelog.md")
 
         # localize_update_info: one language-neutral cache serves both languages
@@ -5766,6 +5803,380 @@ async def run_all_tests():
         _py_unknown = sorted(k for k in _py_used if k not in _be_ref)
         runner.assert_true(not _py_unknown, f"Ogni chiave tr()/tr_all()/log_event() statica nel backend esiste nei cataloghi en (sconosciute: {_py_unknown[:8]})")
         runner.assert_true(len(_be_ref) > 400 and len(_ref_keys) > 1000, f"Cataloghi popolati (backend {len(_be_ref)} chiavi, frontend {len(_ref_keys)} chiavi)")
+
+        # =====================================================================
+        # 40. TEST NOVITÀ v1.7.0 (Issues #86, #90, #93, #96, #98, #99, #100, #101, #102, #103, #104, #105 & 9 Lingue)
+        # =====================================================================
+        print("\n🚀 Test 40: Verifica Funzionalità e Fix v1.7.0 (Issues #86, #90, #93, #96, #98-#105, AI Assistant & 9 Lingue Europee)...")
+
+        # 40.1: 9 Lingue Europee in SUPPORTED_LANGUAGES
+        runner.assert_true(
+            tuple(_SUPPORTED) == ("en", "it", "fr", "es", "de", "nl", "pt", "pl", "el"),
+            "SUPPORTED_LANGUAGES include tutte le 9 lingue europee (en, it, fr, es, de, nl, pt, pl, el)"
+        )
+
+        # 40.2: Issue #104 (Mbit/s), Issue #101 (last_seen_connected), Issue #103 (rename discovery re-publish)
+        _mqtt_src = Path("app/services/mqtt_client.py").read_text(encoding="utf-8")
+        runner.assert_true('"unit_of_measurement": "Mbit/s"' in _mqtt_src and '"unit_of_measurement": "Mbps"' not in _mqtt_src, "Issue #104: Unità WAN discovery impostata su 'Mbit/s'")
+        runner.assert_true('"last_seen_connected": dev.get("last_active")' in _mqtt_src, "Issue #101: Attributo 'last_seen_connected' presente nei device tracker MQTT")
+        runner.assert_true("_published_tracker_configs: Dict[str, str] = {}" in _mqtt_src and "_published_tracker_configs.get(mac) != hostname" in _mqtt_src, "Issue #103: Ri-pubblicazione discovery al cambio nome dispositivo in mqtt_client.py")
+
+        # 40.3: Issue #105 (Bridge Mode primary gateway election via is_primary_node & has_upstream_wan_lldp)
+        runner.assert_true(
+            eero_client._is_gateway_node({"gateway": False, "is_primary_node": True}),
+            "Issue #105: _is_gateway_node riconosce is_primary_node=True anche con gateway=False (Bridge Mode)"
+        )
+        _norm_upstream = eero_client._normalize_eero_node({
+            "url": "/2.2/eeros/101",
+            "location": "Main Gateway",
+            "gateway": False,
+            "ethernet_status": {
+                "statuses": [{
+                    "interfaceNumber": 1,
+                    "speed": "1000Mbps",
+                    "isWanPort": True,
+                    "hasCarrier": True,
+                    "lldpInfo": [{"systemName": "EdgeRouter-X", "portDescription": "eth1"}]
+                }]
+            }
+        })
+        runner.assert_true(_norm_upstream.get("has_upstream_wan_lldp") is True, "Issue #105: _normalize_eero_node rileva neighbor LLDP non-eero (has_upstream_wan_lldp=True)")
+        _norm_peer_eero = eero_client._normalize_eero_node({
+            "url": "/2.2/eeros/102",
+            "location": "Leaf Node",
+            "gateway": False,
+            "ethernet_status": {
+                "statuses": [{
+                    "interfaceNumber": 1,
+                    "speed": "1000Mbps",
+                    "isWanPort": True,
+                    "hasCarrier": True,
+                    "lldpInfo": [{"systemName": "eero", "portDescription": "eth0"}]
+                }]
+            }
+        })
+        runner.assert_true(not _norm_peer_eero.get("has_upstream_wan_lldp"), "Issue #105: _normalize_eero_node ignora neighbor LLDP che sono altri nodi eero")
+
+        # 40.4: Issue #96 (Amazon Echo "eero Built-in" extender nodes synthesis)
+        from app.services.poller import BackgroundPoller as _PollerTest
+        _echo_eeros = [
+            {"id": "node_gw", "name": "Living Room", "model": "eero Pro 6E", "is_gateway": True, "status": "green", "connected_clients_count": 1}
+        ]
+        _echo_devs = [
+            {
+                "mac": "AA:BB:CC:DD:EE:01",
+                "hostname": "Bedroom Echo Dot",
+                "nickname": "Bedroom Echo Dot",
+                "manufacturer": "Amazon Technologies Inc.",
+                "ip": "192.168.4.55",
+                "connected": True,
+                "wireless": True,
+                "frequency": "5GHz",
+                "connected_eero_id": "node_gw",
+                "connected_eero_name": "Living Room",
+                "connected_to_proxied_node": False,
+            },
+            {
+                "mac": "AA:BB:CC:DD:EE:02",
+                "hostname": "Smart Plug Bedroom",
+                "nickname": "Smart Plug Bedroom",
+                "manufacturer": "TP-Link",
+                "ip": "192.168.4.88",
+                "connected": True,
+                "wireless": True,
+                "frequency": "2.4GHz",
+                "connected_eero_id": "",
+                "connected_eero_name": "Bedroom Echo Dot",
+                "connected_to_proxied_node": True,
+            }
+        ]
+        _reconciled_eeros = _PollerTest.reconcile_echo_extender_nodes(_echo_eeros, _echo_devs, {})
+        runner.assert_true(len(_reconciled_eeros) == 2, "Issue #96: reconcile_echo_extender_nodes sintetizza il nodo virtuale Amazon Echo")
+        _synth_node = [n for n in _reconciled_eeros if n.get("is_echo_node")][0]
+        runner.assert_true(_synth_node.get("name") == "Bedroom Echo Dot", "Issue #96: Nome nodo Echo sintetizzato correttamente")
+        runner.assert_true(_synth_node.get("ip") == "192.168.4.55", "Issue #96: IP nodo Echo arricchito dal client Echo presente in LAN")
+        runner.assert_true("eero.is_echo_node" in _html_src and "!eero.is_echo_node" in _html_src, "Issue #96: Badge eero Built-in e filtro pulsante Restart Node presenti in index.html")
+
+        # 40.5: Issue #99 (IP ownership deduplication & stale IP pruning)
+        from app.services.dns_manager import dns_manager as _dns_mgr
+        _dup_ip_devs = [
+            {"mac": "11:22:33:44:55:01", "hostname": "old-offline-laptop", "ip": "192.168.4.120", "connected": False, "last_active": "2026-11-01T10:00:00Z"},
+            {"mac": "11:22:33:44:55:02", "hostname": "new-active-phone", "ip": "192.168.4.120", "connected": True, "last_active": "2026-11-06T18:00:00Z"},
+        ]
+        _prepared_clients = _dns_mgr._prepare_clients_payload(_dup_ip_devs)
+        _by_host = {c["hostname"]: c for c in _prepared_clients}
+        runner.assert_true(_by_host["new-active-phone"]["ip"] == "192.168.4.120", "Issue #99: Il client connesso mantiene la proprietà dell'IP condiviso")
+        runner.assert_true(_by_host["old-offline-laptop"]["ip"] is None, "Issue #99: Il client offline perde l'IP riassegnato via DHCP ad altro apparato")
+        _merged_ag = _dns_mgr._merge_adguard_client_data(
+            {"name": "old-offline-laptop", "ids": ["11:22:33:44:55:01", "192.168.4.120"], "use_global_settings": True},
+            _by_host["old-offline-laptop"]
+        )
+        runner.assert_true("192.168.4.120" not in _merged_ag["ids"] and "11:22:33:44:55:01" in _merged_ag["ids"], "Issue #99: _merge_adguard_client_data rimuove gli IPv4 stantii quando ip=None")
+
+        # 40.6: Issue #98 (_describe_dns_exception & IPv4-first sorting in dns_cache.py)
+        from app.services.dns_manager import _describe_dns_exception
+        runner.assert_true(_describe_dns_exception(RuntimeError("")) == "RuntimeError", "Issue #98: _describe_dns_exception restituisce il nome della classe quando str(exc) è vuoto")
+        _dns_cache_src = Path("app/services/dns_cache.py").read_text(encoding="utf-8")
+        runner.assert_true("socket.AF_INET" in _dns_cache_src and "sorted(result" in _dns_cache_src, "Issue #98: Ordinamento IPv4-first (AF_INET) presente in dns_cache.py")
+
+        # 40.7: Issue #102 (AI Diagnostics verifica band_steering_active)
+        from app.services.diagnostics_service import diagnostics_service as _diag_svc
+        _diag_res_active = _diag_svc.generate_health_summary(
+            health_details={"score": 88, "penalties": [{"id": "band_24_crowding"}]},
+            network_details={"band_steering": True},
+            eeros=[{"id": "n1", "name": "Gateway", "status": "green", "is_gateway": True}],
+            devices=[
+                {"mac": f"AA:BB:CC:00:00:{i:02d}", "hostname": f"dev-{i}", "connected": True, "wireless": True, "frequency": "2.4GHz", "signal_bars": 4}
+                for i in range(6)
+            ]
+        )
+        _chk_ids = [c.get("id") for c in _diag_res_active.get("checklist", [])]
+        runner.assert_true("enable_band_steering" not in _chk_ids and "check_band_24_bs_active" in _chk_ids, "Issue #102: Non consiglia di attivare Band Steering se band_steering è già True")
+
+        # 40.8 & 40.9: Issue #93, Issue #90 & Phase 3/4 Endpoints (Demo Mode)
+        eero_client.set_demo_mode(True)
+        try:
+            res_amz_url = await client.get("/api/auth/amazon/login-url")
+            runner.assert_true(res_amz_url.status_code == 200, "Issue #93: GET /api/auth/amazon/login-url risponde HTTP 200")
+            _amz_data = res_amz_url.json()
+            runner.assert_true("amazon.com/ap/signin" in _amz_data.get("login_url", "") and "openid.oa2.code_challenge=" in _amz_data.get("login_url", ""), "Issue #93: URL OAuth2 Amazon contiene code_challenge S256")
+            res_amz_ex = await client.post("/api/auth/amazon/exchange", json={"code_or_url": "demo_auth_code_12345"})
+            runner.assert_true(res_amz_ex.status_code == 200, "Issue #93: POST /api/auth/amazon/exchange funziona in Demo Mode")
+
+            res_fw_get = await client.get("/api/network/ipv6-firewall")
+            runner.assert_true(res_fw_get.status_code == 200, "Issue #90: GET /api/network/ipv6-firewall risponde HTTP 200")
+            res_fw_post = await client.post("/api/network/ipv6-firewall", json={"mac": "AA:BB:CC:11:22:33", "protocol": "tcp", "ports": "443", "device_name": "HTTPS Server"}, headers=adm_hdr)
+            runner.assert_true(res_fw_post.status_code == 200, "Issue #90: POST /api/network/ipv6-firewall crea regola in Demo Mode")
+
+            res_place = await client.post("/api/network/placement-test", json={"location": "Studio"}, headers=adm_hdr)
+            runner.assert_true(res_place.status_code == 200, "Phase 3: POST /api/network/placement-test risponde HTTP 200")
+            runner.assert_true(len(res_place.json().get("nodes", [])) > 0, "Phase 3: Placement test restituisce risultati per i nodi mesh")
+
+            res_gvpn = await client.get("/api/network/guardian-vpn")
+            runner.assert_true(res_gvpn.status_code == 200, "Phase 3: GET /api/network/guardian-vpn risponde HTTP 200")
+            res_gvpn_put = await client.put("/api/network/guardian-vpn", json={"enabled": True}, headers=adm_hdr)
+            runner.assert_true(res_gvpn_put.status_code == 200, "Phase 3: PUT /api/network/guardian-vpn aggiorna stato in Demo Mode")
+
+            res_reg_node = await client.post("/api/network/eeros/register", json={"serial": "SN-TEST-998877", "location": "Garage"}, headers=adm_hdr)
+            runner.assert_true(res_reg_node.status_code == 200, "Phase 4: POST /api/network/eeros/register registra seriale in Demo Mode")
+
+            res_ai_chat = await client.post("/api/network/assistant", json={"prompt": "How is my Wi-Fi signal and mesh health?", "stream": False})
+            runner.assert_true(res_ai_chat.status_code == 200, "Phase 4: POST /api/network/assistant risponde HTTP 200")
+            runner.assert_true(len(res_ai_chat.json().get("reply", "")) > 20, "Phase 4: Assistente AI restituisce risposta diagnostica contestuale")
+        finally:
+            eero_client.set_demo_mode(False)
+
+        # 40.10: Issue #86 (3-state theme selector) & Ctrl+K quick filter in index.html
+        runner.assert_true("setTheme('system')" in _html_src and "setTheme('light')" in _html_src and "setTheme('dark')" in _html_src, "Issue #86: Selettore tema a 3 stati (Light/Dark/System) presente in index.html")
+        runner.assert_true("id=\"device-quick-search-input\"" in _html_src and "Ctrl+K" in _html_src, "Phase 5: Scorciatoia globale Ctrl+K presente sulla ricerca dispositivi in index.html")
+
+        # 41: Security Hardening (Advisory GHSA-r5vj-jfjp-m88q)
+        print("\n🔒 Test 41: Verifica Security Hardening (Advisory GHSA-r5vj-jfjp-m88q)...")
+        _prev_req_auth = getattr(settings, "require_local_auth", False)
+        try:
+            settings.require_local_auth = True
+            # Public allowlist still responds 200 and exposes require_local_auth
+            r_pub_health = await client.get("/api/health")
+            runner.assert_true(r_pub_health.status_code == 200, "GHSA-r5vj: /api/health accessibile nella allowlist pubblica")
+            r_pub_status = await client.get("/api/auth/local/status")
+            runner.assert_true(r_pub_status.status_code == 200 and r_pub_status.json().get("require_local_auth") is True, "GHSA-r5vj: /api/auth/local/status espone require_local_auth=True")
+
+            # Unauthenticated requests must be rejected with 401 across all protected routes
+            for _m, _p in [
+                ("GET", "/api/network/guest"),
+                ("POST", "/api/auth/mode"),
+                ("GET", "/api/automations/notifications"),
+                ("POST", "/api/automations/notifications"),
+                ("POST", "/api/profiles"),
+                ("GET", "/api/devices"),
+                ("GET", "/api/network/debug-raw"),
+                ("GET", "/metrics"),
+                ("POST", "/api/auth/local/session-timeout"),
+            ]:
+                _resp_unauth = await client.request(_m, _p, json={} if _m == "POST" else None)
+                runner.assert_true(_resp_unauth.status_code == 401, f"GHSA-r5vj: {_m} {_p} rifiutato senza auth (HTTP 401)")
+
+            # Viewer user (no admin/write perms) must get 403 on privileged routes
+            import aiosqlite as _aiosqlite
+            from app.services.auth_service import auth_service as _auth_svc
+            _v_hash, _v_salt = _auth_svc.hash_password("ViewerPass123!")
+            async with _aiosqlite.connect(db_service.db_path) as _vdb:
+                _vcur = await _vdb.execute(
+                    "INSERT INTO local_users (username, display_name, role, password_hash, salt, is_admin, is_active, permissions_json) VALUES (?, ?, 'viewer', ?, ?, 0, 1, ?)",
+                    ("sec_viewer", "Sec Viewer", _v_hash, _v_salt, json.dumps(["view_topology", "view_devices", "view_rules"])),
+                )
+                await _vdb.commit()
+                _v_uid = _vcur.lastrowid
+            _v_tok = await db_service.create_user_session(user_id=_v_uid, duration_days=1)
+            _v_hdr = {"Authorization": f"Bearer {_v_tok}"}
+            for _m, _p, _body in [
+                ("POST", "/api/auth/mode", {"demo": True}),
+                ("POST", "/api/automations/notifications", {"telegram_enabled": False}),
+                ("POST", "/api/auth/local/session-timeout", {"minutes": 0}),
+                ("GET", "/api/network/debug-raw", None),
+            ]:
+                _resp_viewer = await client.request(_m, _p, json=_body, headers=_v_hdr)
+                runner.assert_true(_resp_viewer.status_code == 403, f"GHSA-r5vj: Viewer su {_m} {_p} riceve HTTP 403")
+
+            # Admin: notification secrets are masked on GET and preserved on POST with placeholder
+            from app.services.notifications import notification_service as _notif_svc
+            await _notif_svc.save_settings(
+                telegram_enabled=True, telegram_bot_token="123456:SECRET_BOT_TOKEN", telegram_chat_id="999",
+                webhook_enabled=True, webhook_url="https://hooks.example/secret-path",
+                discord_enabled=False, discord_webhook_url="https://discord.com/api/webhooks/secret",
+                pushover_enabled=False, pushover_user_key="u-secret", pushover_api_token="a-secret",
+                ntfy_enabled=False, ntfy_url="https://ntfy.sh", ntfy_topic="t", ntfy_token="tk-secret",
+                language="en",
+            )
+            _r_notif_get = await client.get("/api/automations/notifications", headers=adm_hdr)
+            runner.assert_true(_r_notif_get.status_code == 200, "GHSA-r5vj: Admin legge /api/automations/notifications (200)")
+            _ng = _r_notif_get.json()
+            runner.assert_true(_ng.get("telegram_bot_token") == "••••••••" and _ng.get("has_telegram_bot_token") is True, "GHSA-r5vj: Token Telegram mascherato nella GET")
+            runner.assert_true(_ng.get("webhook_url") == "••••••••" and _ng.get("ntfy_token") == "••••••••", "GHSA-r5vj: Webhook URL e Ntfy token mascherati nella GET")
+            _r_notif_post = await client.post("/api/automations/notifications", json={
+                "telegram_enabled": True, "telegram_bot_token": "••••••••", "telegram_chat_id": "999",
+                "webhook_enabled": True, "webhook_url": "••••••••",
+            }, headers=adm_hdr)
+            runner.assert_true(_r_notif_post.status_code == 200, "GHSA-r5vj: POST /api/automations/notifications accetta placeholder mascherato")
+            _saved_after = await _notif_svc.get_settings()
+            runner.assert_true(_saved_after.get("telegram_bot_token") == "123456:SECRET_BOT_TOKEN" and _saved_after.get("webhook_url") == "https://hooks.example/secret-path", "GHSA-r5vj: Segreti notifiche preservati al salvataggio con placeholder")
+
+            # Lower-severity fixes: protocol-relative link guard in app.js and trusted-proxy XFF check in rate_limiter.py
+            _app_js_sec = Path("app/static/js/app.js").read_text(encoding="utf-8")
+            runner.assert_true("/^(?:https?:\\/\\/|mailto:|\\/(?!\\/)|#)/i" in _app_js_sec, "GHSA-r5vj: renderSimpleMarkdown blocca link protocol-relative //host")
+            from types import SimpleNamespace as _SNS
+            from app.services.rate_limiter import get_client_ip as _get_ip
+            _fake_pub_req = _SNS(client=_SNS(host="198.51.100.10"), headers={"x-forwarded-for": "1.2.3.4"})
+            _fake_proxy_req = _SNS(client=_SNS(host="127.0.0.1"), headers={"x-forwarded-for": "203.0.113.5, 127.0.0.1"})
+            runner.assert_true(_get_ip(_fake_pub_req) == "198.51.100.10", "GHSA-r5vj: get_client_ip ignora X-Forwarded-For da peer non-proxy")
+            runner.assert_true(_get_ip(_fake_proxy_req) == "203.0.113.5", "GHSA-r5vj: get_client_ip accetta X-Forwarded-For valido da proxy fidato")
+        finally:
+            settings.require_local_auth = _prev_req_auth
+
+        # ==============================================================================
+        # TEST 42: CUSTOM/SPLIT DNS (ISSUE #98) & MQTT LIVE TELEMETRY (ISSUE #104)
+        # ==============================================================================
+        print("\n🌐 Test 42: Custom/Split DNS (Issue #98) & MQTT Live Telemetry (Issue #104)...")
+        import socket as _sock
+        import struct as _struct
+        import threading as _thr
+        from app.services.dns_cache import configure_custom_dns, enable_dns_cache, get_dns_cache_stats
+        from app.services.mqtt_client import mqtt_service
+
+        # 1. Mock UDP DNS responder on loopback
+        _dns_srv = _sock.socket(_sock.AF_INET, _sock.SOCK_DGRAM)
+        _dns_srv.bind(("127.0.0.1", 0))
+        _dns_port = _dns_srv.getsockname()[1]
+        _dns_stop = _thr.Event()
+        _dns_queries_seen = []
+
+        def _dns_responder():
+            _dns_srv.settimeout(0.2)
+            while not _dns_stop.is_set():
+                try:
+                    pkt, addr = _dns_srv.recvfrom(1024)
+                except _sock.timeout:
+                    continue
+                except OSError:
+                    break
+                if len(pkt) < 12:
+                    continue
+                txid = pkt[:2]
+                # Find end of QNAME
+                idx = 12
+                while idx < len(pkt) and pkt[idx] != 0:
+                    idx += 1 + pkt[idx]
+                q_end = idx + 5  # null + qtype(2) + qclass(2)
+                question = pkt[12:q_end]
+                qtype = _struct.unpack("!H", pkt[idx + 1:idx + 3])[0]
+                _dns_queries_seen.append(qtype)
+                if qtype == 1:  # A -> 10.99.88.77
+                    hdr = txid + _struct.pack("!HHHHH", 0x8180, 1, 1, 0, 0)
+                    ans = _struct.pack("!HHHIH", 0xC00C, 1, 1, 60, 4) + _sock.inet_aton("10.99.88.77")
+                    _dns_srv.sendto(hdr + question + ans, addr)
+                else:  # NODATA
+                    hdr = txid + _struct.pack("!HHHHH", 0x8180, 1, 0, 0, 0)
+                    _dns_srv.sendto(hdr + question, addr)
+
+        _dns_thread = _thr.Thread(target=_dns_responder, daemon=True)
+        _dns_thread.start()
+        try:
+            enable_dns_cache(ttl_seconds=300, custom_servers="", custom_domains=f"*.casa.lan=127.0.0.1:{_dns_port}")
+            _resolved = _sock.getaddrinfo("adguard.casa.lan", 443, _sock.AF_UNSPEC, _sock.SOCK_STREAM)
+            runner.assert_true(
+                any(item[4][0] == "10.99.88.77" for item in _resolved),
+                "Issue #98: Split DNS risolve adguard.casa.lan tramite server DNS custom"
+            )
+            _dns_stats = get_dns_cache_stats()
+            runner.assert_true(_dns_stats.get("custom_domain_rules_count", 0) == 1, "Issue #98: Regola split-DNS registrata nelle statistiche")
+        finally:
+            _dns_stop.set()
+            _dns_srv.close()
+            _dns_thread.join(timeout=1.0)
+            configure_custom_dns("", "")
+
+        # 2. MQTT Live Telemetry Interval (Issue #104)
+        _prev_mqtt_cfg = await mqtt_service.get_config()
+        try:
+            _res_mqtt_live = await client.post(
+                "/api/automations/mqtt/config",
+                json={"live_interval": 5},
+                headers=adm_hdr,
+            )
+            runner.assert_true(_res_mqtt_live.status_code == 200, "Issue #104: POST /api/automations/mqtt/config accetta live_interval")
+            _res_mqtt_get = await client.get("/api/automations/mqtt/config", headers=adm_hdr)
+            runner.assert_true(_res_mqtt_get.json().get("live_interval") == 5, "Issue #104: GET /api/automations/mqtt/config restituisce live_interval=5")
+
+            class _LiveMockClient:
+                def __init__(self):
+                    self.msgs = []
+                async def publish(self, topic, payload=None, retain=False, qos=0):
+                    self.msgs.append({"topic": topic, "payload": payload})
+
+            _live_mock = _LiveMockClient()
+            await mqtt_service.publish_live_telemetry(
+                _live_mock,
+                telemetry_data={
+                    "devices": [
+                        {"mac": "AA:BB:CC:DD:EE:01", "hostname": "PC", "connected": True, "download_rate_mbps": 12.5, "upload_rate_mbps": 3.2},
+                    ]
+                },
+            )
+            _live_topics = [m["topic"] for m in _live_mock.msgs]
+            runner.assert_true(any(t.endswith("/sensor/wan_download/state") for t in _live_topics), "Issue #104: publish_live_telemetry pubblica wan_download")
+            runner.assert_true(any(t.endswith("/sensor/wan_upload/state") for t in _live_topics), "Issue #104: publish_live_telemetry pubblica wan_upload")
+            runner.assert_true(any(t.endswith("/live") for t in _live_topics), "Issue #104: publish_live_telemetry pubblica payload aggregato /live")
+            runner.assert_true(not any("/device/" in t for t in _live_topics), "Issue #104: publish_live_telemetry non ripubblica i device_tracker")
+            runner.assert_true(not any(t.endswith("/sensor/health_score/state") for t in _live_topics), "Issue #104: publish_live_telemetry non ripubblica sensori lenti")
+        finally:
+            await client.post(
+                "/api/automations/mqtt/config",
+                json={"live_interval": int(_prev_mqtt_cfg.get("live_interval", 0))},
+                headers=adm_hdr,
+            )
+
+        _idx_txt = Path("app/templates/index.html").read_text(encoding="utf-8")
+        _js_txt = Path("app/static/js/app.js").read_text(encoding="utf-8")
+        runner.assert_true("mqttModalForm.live_interval" in _idx_txt and "live_interval" in _js_txt, "Issue #104: Campo live_interval presente nella UI MQTT")
+
+        # -----------------------------------------------------------------
+        # TEST 43: Fix Issue #86, #110, #112, #113
+        # -----------------------------------------------------------------
+        print("\n🛠️ Test 43: Verifica Fix Issue #86, #110, #112, #113...")
+        runner.assert_true('<meta name="color-scheme" content="light dark">' in _idx_txt, "Issue #86: Meta color-scheme light dark presente in index.html")
+        runner.assert_true(':selected="(h - 1) === Number(digestSettings.hour)"' in _idx_txt, "Issue #113: Binding :selected presente sulla select dell'ora Daily Digest")
+        runner.assert_true(':selected="d.mac_address === selectedSignalDeviceMac"' in _idx_txt, "Issue #110: Binding :selected presente sulla select dispositivi Signal Quality")
+
+        _norm_str_rssi = eero_client._normalize_device({"mac": "AA:BB:CC:11:22:33", "connected": True, "wireless": True, "rssi": "-78 dBm"})
+        runner.assert_true(_norm_str_rssi.get("signal_rssi") == -78, "Issue #110: _normalize_device converte rssi stringa '-78 dBm' in intero -78")
+
+        _sig_ov = await db_service.get_signal_overview(
+            is_demo=0,
+            active_macs={"aa:bb:cc:11:22:33"},
+            live_devices=[{"mac": "aa:bb:cc:11:22:33", "custom_name": "Sensore Giardino", "connected": True, "wireless": True, "signal_rssi": "-79 dBm", "frequency_band": "2.4 GHz", "channel": 6}],
+        )
+        runner.assert_true(_sig_ov.get("weak_count") == 1 and _sig_ov["weak_devices"][0]["signal_rssi"] == -79, "Issue #110: get_signal_overview rileva i dispositivi live < -75 dBm")
+        runner.assert_true(BackgroundPoller._is_demo_mac_or_device({"id": "dev_demo_1", "mac": "00:1a:2b:3c:4d:01"}) is True, "Issue #112: _is_demo_mac_or_device identifica i dispositivi Demo Mode")
 
         runner.print_summary()
 

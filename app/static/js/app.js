@@ -14,26 +14,43 @@
     if (!sameOriginApi || typeof input !== 'string') return nativeFetch(input, init);
     const headers = new Headers(init.headers || {});
     if (!headers.has('X-Dashboard-Lang')) headers.set('X-Dashboard-Lang', document.documentElement.lang || 'en');
-    return nativeFetch(input, { ...init, headers });
+    // Send the stored local session token on every API call. Without it, plain
+    // fetch() calls authenticate with the session_token cookie alone, and a
+    // stale cookie then answers 401 on every data call while /me (which sends
+    // the header) still reports the user as logged in: empty Devices page.
+    if (!headers.has('Authorization')) {
+      let token = null;
+      try {
+        token = sessionStorage.getItem('eero_local_auth_token') || localStorage.getItem('eero_local_auth_token');
+      } catch (e) {}
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+    }
+    return nativeFetch(input, { ...init, headers }).then((res) => {
+      // Startup or database repair in progress (Issue #117): let the app show its maintenance overlay.
+      if (res.status === 503 && res.headers.has('X-Dashboard-Maintenance')) {
+        window.dispatchEvent(new CustomEvent('eero-maintenance'));
+      }
+      return res;
+    });
   };
 })();
 
 document.addEventListener('alpine:init', () => {
   Alpine.data('eeroApp', () => ({
     // App Version & Build Metadata
-    appVersion: (window.APP_CONFIG && window.APP_CONFIG.version && !window.APP_CONFIG.version.startsWith('{')) ? window.APP_CONFIG.version : '1.6.2',
+    appVersion: (window.APP_CONFIG && window.APP_CONFIG.version && !window.APP_CONFIG.version.startsWith('{')) ? window.APP_CONFIG.version : '1.7.0',
     buildNumber: (window.APP_CONFIG && window.APP_CONFIG.buildNumber && !window.APP_CONFIG.buildNumber.startsWith('{')) ? window.APP_CONFIG.buildNumber : '1',
-    fullVersion: (window.APP_CONFIG && window.APP_CONFIG.fullVersion && !window.APP_CONFIG.fullVersion.startsWith('{')) ? window.APP_CONFIG.fullVersion : '1.6.2 build 1',
+    fullVersion: (window.APP_CONFIG && window.APP_CONFIG.fullVersion && !window.APP_CONFIG.fullVersion.startsWith('{')) ? window.APP_CONFIG.fullVersion : '1.7.0 build 1',
 
     // Windows 11 Dual Theme Engine State
     currentTheme: localStorage.getItem('eero_theme') || 'system',
 
     // i18n Multi-Language State
-    supportedLanguages: (window.APP_CONFIG && Array.isArray(window.APP_CONFIG.supportedLanguages) && window.APP_CONFIG.supportedLanguages.length) ? window.APP_CONFIG.supportedLanguages : ['en', 'it'],
+    supportedLanguages: (window.APP_CONFIG && Array.isArray(window.APP_CONFIG.supportedLanguages) && window.APP_CONFIG.supportedLanguages.length) ? window.APP_CONFIG.supportedLanguages : ['en', 'it', 'fr', 'es', 'de', 'nl', 'pt', 'pl', 'el'],
     currentLanguage: (() => {
       // A choice saved in this browser wins; otherwise the server default
       // (saved system language, else DASHBOARD_LANG, else English).
-      const supported = (window.APP_CONFIG && Array.isArray(window.APP_CONFIG.supportedLanguages) && window.APP_CONFIG.supportedLanguages.length) ? window.APP_CONFIG.supportedLanguages : ['en', 'it'];
+      const supported = (window.APP_CONFIG && Array.isArray(window.APP_CONFIG.supportedLanguages) && window.APP_CONFIG.supportedLanguages.length) ? window.APP_CONFIG.supportedLanguages : ['en', 'it', 'fr', 'es', 'de', 'nl', 'pt', 'pl', 'el'];
       const saved = localStorage.getItem('eero_lang');
       if (supported.includes(saved)) return saved;
       const serverDefault = (typeof window !== 'undefined' && window.APP_CONFIG && window.APP_CONFIG.defaultLanguage) || '';
@@ -98,6 +115,18 @@ document.addEventListener('alpine:init', () => {
       this.sidebarCollapsed = !this.sidebarCollapsed;
       localStorage.setItem('eero_sidebar_collapsed', this.sidebarCollapsed);
     },
+    // Sidebar hover text: a one-line description, prefixed by the label when the menu is collapsed to icons.
+    navTitle(label, hintKey) {
+      const hint = this.t('nav_hints.' + hintKey);
+      return this.sidebarCollapsed ? `${label} — ${hint}` : hint;
+    },
+    themeCycleTitle() {
+      const next = { light: 'dark', dark: 'system', system: 'light' }[this.currentTheme] || 'light';
+      return this.t('nav_hints.theme_cycle', {
+        current: this.t('header.theme_' + this.currentTheme),
+        next: this.t('header.theme_' + next),
+      });
+    },
     getDeviceIconPath(cat) {
       const c = (cat || '').toLowerCase();
       if (c.includes('game') || c.includes('gaming') || c.includes('console') || c.includes('playstation') || c.includes('xbox') || c.includes('nintendo') || c.includes('switch')) {
@@ -120,6 +149,9 @@ document.addEventListener('alpine:init', () => {
       }
       if (c.includes('iot') || c.includes('home') || c.includes('smart') || c.includes('plug') || c.includes('relay') || c.includes('light') || c.includes('lamp') || c.includes('sensor') || c.includes('camera') || c.includes('thermostat')) {
         return 'M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z';
+      }
+      if (c === 'other' || c === 'altro') {
+        return 'M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z';
       }
       return 'M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z';
     },
@@ -146,6 +178,9 @@ document.addEventListener('alpine:init', () => {
 
     // Live Dashboard & Network State
     network: {},
+    // Public WAN IP & double-NAT detection (Issue #115)
+    publicIpInfo: null,
+    publicIpFetchedAt: 0,
     eeros: [],
     devices: [],
     healthScore: 100,
@@ -345,6 +380,138 @@ document.addEventListener('alpine:init', () => {
       } catch (e) {}
     },
 
+    // Devices view mode: 'list' (table, default) or 'cards'. Per-browser preference, not part of the URL filters.
+    deviceViewMode: (() => {
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage.getItem('eero_device_view') === 'cards') return 'cards';
+      } catch (e) {}
+      return 'list';
+    })(),
+
+    setDeviceViewMode(mode) {
+      this.deviceViewMode = mode === 'cards' ? 'cards' : 'list';
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem('eero_device_view', this.deviceViewMode);
+      } catch (e) {}
+    },
+
+    // Dashboard view mode: 'advanced' (default) or 'simple' (streamlined for basic users)
+    dashboardViewMode: (() => {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          const m = localStorage.getItem('eero_dashboard_view_mode');
+          if (m === 'simple' || m === 'advanced') return m;
+        }
+      } catch (e) {}
+      return 'advanced';
+    })(),
+    simpleDeviceFilter: 'all',
+    simpleDeviceSearch: '',
+    simpleDeviceLimit: 12,
+
+    setDashboardViewMode(mode) {
+      this.dashboardViewMode = mode === 'simple' ? 'simple' : 'advanced';
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('eero_dashboard_view_mode', this.dashboardViewMode);
+        }
+      } catch (e) {}
+    },
+
+    simpleFilteredDevices() {
+      if (!this.devices || !Array.isArray(this.devices)) return [];
+      let list = [...this.devices];
+      if (this.simpleDeviceFilter === 'online') {
+        list = list.filter(d => Boolean(d.connected));
+      } else if (this.simpleDeviceFilter === 'offline') {
+        list = list.filter(d => !d.connected);
+      }
+      if (this.simpleDeviceSearch && this.simpleDeviceSearch.trim()) {
+        const q = this.simpleDeviceSearch.trim().toLowerCase();
+        list = list.filter(d => {
+          const name = (d.nickname || d.hostname || d.ip || d.mac || '').toLowerCase();
+          const cat = (d.category || '').toLowerCase();
+          return name.includes(q) || cat.includes(q);
+        });
+      }
+      list.sort((a, b) => {
+        if (Boolean(a.connected) !== Boolean(b.connected)) {
+          return a.connected ? -1 : 1;
+        }
+        const na = (a.nickname || a.hostname || a.ip || a.mac || '').toLowerCase();
+        const nb = (b.nickname || b.hostname || b.ip || b.mac || '').toLowerCase();
+        return na.localeCompare(nb);
+      });
+      return list;
+    },
+
+    // 0 = idle/offline, 1 = trickle (<1 Mbps), 2 = active (<25 Mbps), 3 = heavy. Drives the card glow and flow animations.
+    deviceActivityLevel(dev) {
+      if (!dev || !dev.connected || dev.paused || dev.is_paused) return 0;
+      const rate = Math.max(Number(dev.download_rate_mbps) || 0, Number(dev.upload_rate_mbps) || 0);
+      if (rate <= 0.05) return 0;
+      if (rate < 1) return 1;
+      return rate < 25 ? 2 : 3;
+    },
+
+    // Log-scaled 0-100 so a 2 Mbps stream and a 500 Mbps transfer both register on the activity bar.
+    deviceRatePercent(mbps) {
+      const n = Number(mbps) || 0;
+      if (n <= 0.05) return 0;
+      return Math.max(4, Math.min(100, Math.round(Math.log10(1 + n) / Math.log10(1001) * 100)));
+    },
+
+    deviceRateLabel(mbps) {
+      const n = Number(mbps) || 0;
+      if (n <= 0.05) return '0 Mbps';
+      return (n >= 100 ? Math.round(n) : n.toFixed(1)) + ' Mbps';
+    },
+
+    deviceSignalBars(dev) {
+      if (dev.signal_bars) return dev.signal_bars;
+      const rssi = Number(dev.signal_rssi);
+      if (!rssi) return 0;
+      return rssi >= -50 ? 5 : rssi >= -60 ? 4 : rssi >= -67 ? 3 : rssi >= -75 ? 2 : 1;
+    },
+
+    // Device types offered in the details modal. Category and icon are one choice: picking a type sets both,
+    // so the icon shown on cards and rows always matches the category (the icon value is resolved by getDeviceIconPath()).
+    deviceTypeOptions: [
+      { category: 'Computer', icon: 'laptop', labelKey: 'devices.cat_computer' },
+      { category: 'Mobile', icon: 'smartphone', labelKey: 'devices.cat_mobile' },
+      { category: 'Smart Home', icon: 'iot', labelKey: 'devices.cat_smarthome' },
+      { category: 'Intrattenimento', icon: 'tv', labelKey: 'devices.cat_entertainment' },
+      { category: 'Gaming', icon: 'gamepad', labelKey: 'devices.cat_gaming' },
+      { category: 'Server/Rete', icon: 'server', labelKey: 'devices.cat_server' },
+      // 'Altro' means "no override" in the poller: eero's detected category and icon are used, so this is the reset option
+      { category: 'Altro', icon: 'other', pickIcon: 'device', labelKey: 'device_modal.type_auto' }
+    ],
+
+    // The standard types, plus the device's current category when it is not one of them (e.g. a category from eero).
+    deviceTypeOptionsForForm() {
+      const opts = this.deviceTypeOptions.map(o => ({ category: o.category, icon: o.icon, pickIcon: o.pickIcon, label: this.t(o.labelKey) }));
+      const current = this.deviceMetadataForm.category;
+      if (current && !opts.some(o => o.category === current)) {
+        opts.push({ category: current, icon: this.deviceMetadataForm.custom_icon || current, label: this.formatCategoryName(current) });
+      }
+      return opts;
+    },
+
+    selectDeviceType(opt) {
+      this.deviceMetadataForm.category = opt.category;
+      this.deviceMetadataForm.custom_icon = opt.pickIcon || opt.icon;
+    },
+
+    deviceBandLabel(dev) {
+      if (dev.wireless === false || dev.connection_type === 'wired' || ['Ethernet', 'Cablato', 'Wired'].includes(dev.frequency_band)) {
+        return this.t('common.ethernet');
+      }
+      if (dev.frequency_band) return dev.frequency_band;
+      if (dev.wireless_band) return dev.wireless_band;
+      if (dev.channel && dev.channel <= 14) return '2.4 GHz';
+      return dev.channel && dev.channel > 177 ? '6 GHz' : '5 GHz';
+    },
+
     /**
      * Sizes the Devices table "Device / Host" and "Profile / User" columns to the widest
      * device name (+ badges) and profile name on screen, so neither wraps or clips. Profile
@@ -473,6 +640,7 @@ document.addEventListener('alpine:init', () => {
       selectedDeviceIds: []
     },
     deviceSelectedProfileId: '',
+    profileChangeStatus: { state: '', message: '' },
     profileAssigningLoading: false,
     
     selectedDevice: null,
@@ -484,7 +652,8 @@ document.addEventListener('alpine:init', () => {
       custom_notes: '',
       is_favorite: false,
       is_low_latency_target: false,
-      dns_sync_excluded: false
+      dns_sync_excluded: false,
+      is_echo_builtin: false
     },
     deviceReservation: null,
     deviceForwards: [],
@@ -545,7 +714,16 @@ document.addEventListener('alpine:init', () => {
       telegram_bot_token: '',
       telegram_chat_id: '',
       webhook_enabled: false,
-      webhook_url: ''
+      webhook_url: '',
+      discord_enabled: false,
+      discord_webhook_url: '',
+      pushover_enabled: false,
+      pushover_user_key: '',
+      pushover_api_token: '',
+      ntfy_enabled: false,
+      ntfy_url: 'https://ntfy.sh',
+      ntfy_topic: '',
+      ntfy_token: ''
     },
 
     digestSettings: {
@@ -589,6 +767,7 @@ document.addEventListener('alpine:init', () => {
       discovery_enabled: true,
       discovery_prefix: 'homeassistant',
       publish_interval: 60,
+      live_interval: 0,
       connected: false,
       available: false,
       stats: {
@@ -607,7 +786,8 @@ document.addEventListener('alpine:init', () => {
       base_topic: 'eero',
       discovery_enabled: true,
       discovery_prefix: 'homeassistant',
-      publish_interval: 60
+      publish_interval: 60,
+      live_interval: 0
     },
     showMqttModal: false,
     mqttTesting: false,
@@ -627,7 +807,7 @@ document.addEventListener('alpine:init', () => {
     // Changelog Modal State
     showChangelogModal: false,
     changelogContent: '',
-    changelogVersion: '1.6.0',
+    changelogVersion: '1.7.0',
     changelogLoading: false,
 
     // About Modal State
@@ -639,13 +819,13 @@ document.addEventListener('alpine:init', () => {
     // Where this instance runs (local / Docker / Kubernetes) and its source branch
     runtimeInfo: null,
 
-    // Auto-Update State (v1.6.2)
+    // Auto-Update State (v1.7.0)
     updateInfo: {
       update_available: false,
-      current_version: '1.6.2',
-      latest_version: '1.6.2',
+      current_version: '1.7.0',
+      latest_version: '1.7.0',
       latest_build_number: '1',
-      latest_full_version: '1.6.2 build 1',
+      latest_full_version: '1.7.0 build 1',
       release_title: '',
       release_notes: '',
       condensed_changelog: [],
@@ -743,6 +923,35 @@ document.addEventListener('alpine:init', () => {
     schedulesList: [],
     schedulesLoading: false,
     showScheduleModal: false,
+
+    // =========================================================================
+    // v1.7.0: AMAZON OAUTH2, IPV6 FIREWALL, PLACEMENT TEST, GUARDIAN VPN & AI ASSISTANT
+    // =========================================================================
+    showAmazonCallbackInput: false,
+    amazonCallbackCode: '',
+    ipv6FirewallRules: [],
+    ipv6RuleForm: {
+      device_name: '',
+      mac: '',
+      protocol: 'tcp',
+      ports: ''
+    },
+    placementTestLoading: false,
+    placementTestResult: null,
+    guardianVpnLoading: false,
+    guardianVpn: {
+      supported: false,
+      enabled: false,
+      provider: 'Guardian (eero Plus)',
+      details: null
+    },
+    serialClaimForm: {
+      serial: '',
+      location: ''
+    },
+    assistantPrompt: '',
+    assistantReply: '',
+    assistantLoading: false,
     scheduleModalMode: 'create', // 'create' | 'edit'
     scheduleForm: {
       id: '',
@@ -767,6 +976,11 @@ document.addEventListener('alpine:init', () => {
 
     // Toast Notification System
     toasts: [],
+
+    // Maintenance overlay (Issue #117): { stage, since } while the server reports maintenance
+    maintenance: null,
+    maintenanceElapsed: 0,
+    maintenancePollTimer: null,
 
     // =========================================================================
     // INITIALIZATION & I18N
@@ -798,11 +1012,15 @@ document.addEventListener('alpine:init', () => {
       }
 
       // Versione, lingua e stato auth sono indipendenti: caricati in parallelo per ridurre l'attesa al refresh
+      if (typeof window !== 'undefined') {
+        window.addEventListener('eero-maintenance', () => this.enterMaintenance());
+      }
       const syncVersion = async () => {
         try {
-          const healthRes = await fetch('/api/health');
+          const healthRes = await fetch('/api/health', { cache: 'no-store' });
+          const hData = await healthRes.json().catch(() => ({}));
+          if (hData.maintenance) this.enterMaintenance(hData.maintenance);
           if (healthRes.ok) {
-            const hData = await healthRes.json();
             if (hData.full_version) this.fullVersion = hData.full_version;
             if (hData.build_number) this.buildNumber = String(hData.build_number);
             if (hData.version) this.appVersion = hData.version;
@@ -814,6 +1032,8 @@ document.addEventListener('alpine:init', () => {
         this.setLanguage(this.currentLanguage, { syncServer: false }),
         this.checkAuthStatus()
       ]);
+      // The dashboard reloads once maintenance ends; skip the login prompt and data loads meanwhile.
+      if (this.maintenance) return;
       await this.checkLocalAuthSession();
       await this.loadSessionTimeoutSetting();
       this.initInactivityWatchdog();
@@ -872,6 +1092,8 @@ document.addEventListener('alpine:init', () => {
           this.fetchAlerts();
           this.fetchSchedules();
           this.fetchGuestNetwork();
+          this.fetchIpv6FirewallRules();
+          this.fetchGuardianVpn();
           this.fetchLogConfig();
           this.fetchSystemLogs();
         } else if (tab === 'settings-users') {
@@ -926,6 +1148,9 @@ document.addEventListener('alpine:init', () => {
     // language; the page-load call must not, or every browser that opens the
     // dashboard would overwrite it.
     async setLanguage(lang, { syncServer = true } = {}) {
+      if (this.currentUser && !this.can('action_change_language') && syncServer) {
+        return;
+      }
       this.currentLanguage = this.supportedLanguages.includes(lang) ? lang : 'en';
       localStorage.setItem('eero_lang', this.currentLanguage);
       document.documentElement.lang = this.currentLanguage;
@@ -939,7 +1164,7 @@ document.addEventListener('alpine:init', () => {
       this.translationsLoaded = Object.keys(this.translations).length > 0;
       document.body.classList.remove('i18n-pending');
       if (this.translationsLoaded) document.title = this.t('app_title');
-      if (syncServer) {
+      if (syncServer && this.can('action_change_language')) {
         try {
           await fetch('/api/system/language', {
             method: 'POST',
@@ -997,11 +1222,14 @@ document.addEventListener('alpine:init', () => {
     },
 
     applyTheme(mode) {
-      const isDark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      const prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      const isDark = mode === 'dark' || (mode === 'system' && prefersDark);
       if (isDark) {
         document.documentElement.classList.add('dark');
+        document.documentElement.style.colorScheme = 'dark';
       } else {
         document.documentElement.classList.remove('dark');
+        document.documentElement.style.colorScheme = 'light';
       }
       this.updateActiveQrCode();
       setTimeout(() => {
@@ -1080,6 +1308,89 @@ document.addEventListener('alpine:init', () => {
       });
     },
 
+    getEeroProductImage(node) {
+      if (!node || node.is_echo_node) return null;
+      const codes = {
+        A01: 'eero-gen1',
+        B01: 'eero-pro',
+        D01: 'eero-beacon',
+        J01: 'eero-gen2',
+        K01: 'eero-pro-6',
+        N01: 'eero-6',
+        Q01: 'eero-6-extender',
+        R01: 'eero-6-plus',
+        S01: 'eero-pro-6e',
+        T01: 'eero-poe-6',
+        U01: 'eero-poe-gateway',
+        V01: 'eero-max-7',
+        PA1: 'eero-7',
+        ME1: 'eero-pro-7',
+        SN1: 'eero-outdoor-7',
+        NV01: 'eero-poe-7',
+        RG4: 'eero-signal-4g',
+        RG5: 'eero-signal-5g',
+        FH01: 'eero-telephone-adapter'
+      };
+      const names = {
+        eeromax7: 'eero-max-7',
+        eeropro7: 'eero-pro-7',
+        eero7: 'eero-7',
+        eerooutdoor7: 'eero-outdoor-7',
+        eeropoe7: 'eero-poe-7',
+        eeropoe6: 'eero-poe-6',
+        eeropoegateway: 'eero-poe-gateway',
+        eeropro6e: 'eero-pro-6e',
+        eeropro6: 'eero-pro-6',
+        'eero6+': 'eero-6-plus',
+        eero6plus: 'eero-6-plus',
+        'eero6+extender': 'eero-6-plus-extender',
+        eero6plusextender: 'eero-6-plus-extender',
+        eero6extender: 'eero-6-extender',
+        eero6: 'eero-6',
+        eerobeacon: 'eero-beacon',
+        eeropro: 'eero-pro',
+        eeropro2ndgen: 'eero-pro',
+        eero1stgen: 'eero-gen1',
+        eero1stgeneration: 'eero-gen1',
+        eero2ndgen: 'eero-gen2',
+        eero2ndgeneration: 'eero-gen2',
+        eerosignal4glte: 'eero-signal-4g',
+        eerosignal4g: 'eero-signal-4g',
+        eerosignal5g: 'eero-signal-5g',
+        eerotelephoneadapter: 'eero-telephone-adapter',
+        eerofh01: 'eero-telephone-adapter'
+      };
+
+      const rawCode = String(node.model_number || node.model_code || node.hardware_model || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      if (rawCode) {
+        for (const [prefix, img] of Object.entries(codes)) {
+          if (rawCode.startsWith(prefix) && rawCode.length >= prefix.length + (prefix.length === 4 ? 0 : 1)) {
+            return `${(typeof window !== 'undefined' && window.EERO_INGRESS_PATH) || ''}/static/img/products/${img}.png`;
+          }
+        }
+      }
+
+      const rawModel = String(node.model || node.model_name || node.product_name || '');
+      const baseModel = rawModel.replace(/\([^)]*\)/g, '').replace(/[\s_()\-]/g, '').toLowerCase();
+      if (names[baseModel]) {
+        return `${(typeof window !== 'undefined' && window.EERO_INGRESS_PATH) || ''}/static/img/products/${names[baseModel]}.png`;
+      }
+      const fullModel = rawModel.replace(/[\s_()\-]/g, '').toLowerCase();
+      if (names[fullModel]) {
+        return `${(typeof window !== 'undefined' && window.EERO_INGRESS_PATH) || ''}/static/img/products/${names[fullModel]}.png`;
+      }
+
+      const modelAsCode = rawModel.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      if (/^[A-Z]{1,2}[0-9][A-Z0-9]{1,6}$/.test(modelAsCode)) {
+        for (const [prefix, img] of Object.entries(codes)) {
+          if (modelAsCode.startsWith(prefix) && modelAsCode.length >= prefix.length + (prefix.length === 4 ? 0 : 1)) {
+            return `${(typeof window !== 'undefined' && window.EERO_INGRESS_PATH) || ''}/static/img/products/${img}.png`;
+          }
+        }
+      }
+      return null;
+    },
+
     formatBackhaul(eero) {
       if (!eero) return '';
       if (eero.is_gateway) {
@@ -1132,6 +1443,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     formatDnsServers(dns) {
+      if (this.network?.is_bridge_mode) return '';
       const fallbackIp = this.network?.gateway_ip || '192.168.4.1';
       if (!dns) return fallbackIp;
       const cleanIps = [];
@@ -1140,12 +1452,20 @@ document.addEventListener('alpine:init', () => {
         if (Array.isArray(val)) {
           val.forEach(extract);
         } else if (typeof val === 'object') {
-          if (val.custom) extract(val.custom);
+          const mode = String(val.mode || '').trim().toLowerCase();
+          const customInactive = ['automatic', 'auto', 'isp', 'default', 'bridge', 'bridged'].includes(mode) ||
+            (val.custom && typeof val.custom === 'object' && !Array.isArray(val.custom) && (val.custom.enabled === false || val.custom.active === false));
+          if (!customInactive && val.custom) extract(val.custom);
+          if (val.parent) extract(val.parent);
           if (val.nameservers) extract(val.nameservers);
           if (val.ips) extract(val.ips);
           if (val.servers) extract(val.servers);
-          if (!val.custom && !val.nameservers && !val.ips && !val.servers) {
-            Object.values(val).forEach(extract);
+          if ((customInactive || !val.custom) && !val.parent && !val.nameservers && !val.ips && !val.servers) {
+            Object.entries(val).forEach(([k, v]) => {
+              if (!(customInactive && k === 'custom') && !['parental', 'zscaler', 'caching', 'mode', 'policy', 'block_malware'].includes(k)) {
+                extract(v);
+              }
+            });
           }
         } else if (typeof val === 'string') {
           const matches = val.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g);
@@ -1190,9 +1510,29 @@ document.addEventListener('alpine:init', () => {
       return obj[`${field}_${lang}`] ?? obj[`${field}_en`] ?? obj[field] ?? '';
     },
 
-    languageFlags: { en: '🇬🇧', it: '🇮🇹' },
+    languageFlags: {
+      en: '🇬🇧',
+      it: '🇮🇹',
+      fr: '🇫🇷',
+      es: '🇪🇸',
+      de: '🇩🇪',
+      nl: '🇳🇱',
+      pt: '🇵🇹',
+      pl: '🇵🇱',
+      el: '🇬🇷'
+    },
     // Default BCP 47 region per dashboard language, used by dateLocale().
-    dateLocales: { en: 'en-US', it: 'it-IT' },
+    dateLocales: {
+      en: 'en-US',
+      it: 'it-IT',
+      fr: 'fr-FR',
+      es: 'es-ES',
+      de: 'de-DE',
+      nl: 'nl-NL',
+      pt: 'pt-PT',
+      pl: 'pl-PL',
+      el: 'el-GR'
+    },
     languageFlag(lang) {
       return this.languageFlags[lang] || (lang || '').toUpperCase();
     },
@@ -1233,6 +1573,10 @@ document.addEventListener('alpine:init', () => {
 
     // Header toggle: steps through supportedLanguages in order.
     cycleLanguage() {
+      if (this.currentUser && !this.can('action_change_language')) {
+        this.showToast(this.t('toasts.error'), this.t('auth_local.no_access'), 'error');
+        return;
+      }
       const list = this.supportedLanguages;
       const next = list[(list.indexOf(this.currentLanguage) + 1) % list.length];
       return this.setLanguage(next);
@@ -1291,6 +1635,20 @@ document.addEventListener('alpine:init', () => {
       if (this.showConnectedOnly) params.set('connected', 'true');
       const query = params.toString();
       return `${this.routes.devices}${query ? `?${query}` : ''}`;
+    },
+
+    // Dashboard shortcut: open Devices showing only connected clients,
+    // optionally narrowed to one mesh node. Other filters are cleared so
+    // the list matches the count the user clicked on.
+    async openConnectedDevices(nodeId = 'all') {
+      this.deviceSearchQuery = '';
+      this.selectedBandFilter = 'all';
+      this.selectedNodeFilter = nodeId || 'all';
+      this.selectedCategoryFilter = 'all';
+      this.selectedProfileFilter = 'all';
+      this.selectedIpTypeFilter = 'all';
+      this.showConnectedOnly = true;
+      await this.setTab('devices');
     },
 
     syncDeviceFiltersToUrl() {
@@ -1372,6 +1730,8 @@ document.addEventListener('alpine:init', () => {
         await this.fetchAlerts();
         await this.fetchSchedules();
         await this.fetchGuestNetwork();
+        await this.fetchIpv6FirewallRules();
+        await this.fetchGuardianVpn();
       } else if (tab === 'settings-users') {
         await this.loadPermissionsCatalog();
         await this.loadLocalUsers();
@@ -1405,6 +1765,10 @@ document.addEventListener('alpine:init', () => {
     },
 
     async toggleDemoMode(enableDemo) {
+      if (this.currentUser && !this.can('action_toggle_demo')) {
+        this.showToast(this.t('toasts.error'), this.t('auth_local.no_access'), 'error');
+        return;
+      }
       this.authLoading = true;
       try {
         const resp = await fetch('/api/auth/mode', {
@@ -1427,9 +1791,12 @@ document.addEventListener('alpine:init', () => {
             ? (this.t('js.toggle_demo_mode.demo_mode_active_your'))
             : (this.t('js.toggle_demo_mode.live_network_active_real'));
           this.showToast(title, msg, "info");
+        } else {
+          this.showToast(this.t('toasts.error'), data.detail || this.t('toasts.operation_failed'), 'error');
         }
       } catch (err) {
         console.error("Failed to toggle demo mode:", err);
+        this.showToast(this.t('toasts.error'), String(err), 'error');
       } finally {
         this.authLoading = false;
       }
@@ -1606,6 +1973,219 @@ document.addEventListener('alpine:init', () => {
       }
     },
 
+    async startAmazonOAuth() {
+      this.authLoading = true;
+      try {
+        const res = await fetch('/api/auth/amazon/login-url');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Amazon OAuth initialization failed');
+        this.showAmazonCallbackInput = true;
+        if (data.login_url && typeof window !== 'undefined') {
+          window.open(data.login_url, '_blank', 'noopener,noreferrer');
+        }
+        this.showToast(this.t('auth.amazon_login_btn'), this.t('auth.amazon_callback_label'), 'info');
+      } catch (err) {
+        this.showToast(this.t('js.request_otp.login_error'), err.message, 'error');
+      } finally {
+        this.authLoading = false;
+      }
+    },
+
+    async submitAmazonOAuthExchange() {
+      if (!this.amazonCallbackCode) return;
+      this.authLoading = true;
+      try {
+        const res = await fetch('/api/auth/amazon/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code_or_url: this.amazonCallbackCode })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Amazon OAuth exchange failed');
+        this.isAuthenticated = true;
+        this.isDemoMode = false;
+        this.hasSavedLiveToken = true;
+        this.showAmazonCallbackInput = false;
+        this.amazonCallbackCode = '';
+        await this.checkAuthStatus();
+        this.showToast(this.t('js.verify_otp.login_successful'), this.t('js.verify_otp.connected_to_eero_mesh'), 'success');
+        await this.refreshAllData();
+        this.startPolling();
+      } catch (err) {
+        this.showToast(this.t('js.request_otp.login_error'), err.message, 'error');
+      } finally {
+        this.authLoading = false;
+      }
+    },
+
+    getAuthHeaders(customHeaders = {}) {
+      const headers = { ...customHeaders };
+      if (this.localAuthToken) {
+        headers['Authorization'] = `Bearer ${this.localAuthToken}`;
+      }
+      return headers;
+    },
+
+    async fetchIpv6FirewallRules() {
+      try {
+        const res = await fetch('/api/network/ipv6-firewall', {
+          headers: this.getAuthHeaders()
+        });
+        if (res.ok) {
+          const data = await res.json();
+          this.ipv6FirewallRules = data.rules || [];
+        }
+      } catch (e) {
+        console.warn('Could not load IPv6 firewall rules:', e);
+      }
+    },
+
+    async addIpv6FirewallRule() {
+      if (!this.ipv6RuleForm.ports) return;
+      try {
+        const res = await fetch('/api/network/ipv6-firewall', {
+          method: 'POST',
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(this.ipv6RuleForm)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Error');
+        this.ipv6RuleForm = { device_name: '', mac: '', protocol: 'tcp', ports: '' };
+        await this.fetchIpv6FirewallRules();
+        this.showToast(this.t('controls.ipv6_fw_title'), this.t('controls.ipv6_fw_saved'), 'success');
+      } catch (err) {
+        this.showToast(this.t('controls.ipv6_fw_title'), err.message, 'error');
+      }
+    },
+
+    async deleteIpv6FirewallRule(ruleId) {
+      try {
+        const res = await fetch(`/api/network/ipv6-firewall/${encodeURIComponent(ruleId)}`, {
+          method: 'DELETE',
+          headers: this.getAuthHeaders()
+        });
+        if (res.ok) {
+          await this.fetchIpv6FirewallRules();
+        }
+      } catch (e) {
+        console.warn('Delete IPv6 firewall rule failed:', e);
+      }
+    },
+
+    async runPlacementTest() {
+      this.placementTestLoading = true;
+      try {
+        const res = await fetch('/api/network/placement-test', {
+          method: 'POST',
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ location: 'Mesh Assessment' })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          this.placementTestResult = data;
+          const score = data.score ?? 0;
+          const rating = (data.rating || 'optimal').toUpperCase();
+          this.showToast(this.t('controls.placement_test_title'), `${this.t('controls.placement_test_success')} (${score}/100 - ${rating})`, 'success');
+        } else {
+          throw new Error(data.detail || this.t('controls.placement_test_error'));
+        }
+      } catch (e) {
+        console.warn('Placement test error:', e);
+        this.showToast(this.t('controls.placement_test_title'), e.message || this.t('controls.placement_test_error'), 'error');
+      } finally {
+        this.placementTestLoading = false;
+      }
+    },
+
+    async fetchGuardianVpn() {
+      try {
+        const res = await fetch('/api/network/guardian-vpn', {
+          headers: this.getAuthHeaders()
+        });
+        if (res.ok) {
+          const data = await res.json();
+          this.guardianVpn = {
+            supported: Boolean(data.supported),
+            enabled: Boolean(data.enabled),
+            provider: data.provider || 'Guardian (eero Plus)',
+            details: data.details || null
+          };
+        }
+      } catch (e) {
+        console.warn('Guardian VPN status error:', e);
+      }
+    },
+
+    async toggleGuardianVpn() {
+      if (this.guardianVpnLoading) return;
+      this.guardianVpnLoading = true;
+      const targetState = Boolean(this.guardianVpn.enabled);
+      try {
+        const res = await fetch('/api/network/guardian-vpn', {
+          method: 'PUT',
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ enabled: targetState })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || `HTTP ${res.status}`);
+        }
+        const msg = targetState 
+          ? this.t('controls.guardian_vpn_enabled_msg')
+          : this.t('controls.guardian_vpn_disabled_msg');
+        this.showToast(this.t('controls.guardian_vpn_title'), msg, 'success');
+      } catch (e) {
+        // Ripristina lo stato del toggle in caso di errore
+        this.guardianVpn.enabled = !targetState;
+        console.warn('Toggle Guardian VPN failed:', e);
+        this.showToast(this.t('controls.guardian_vpn_title'), e.message || this.t('toasts.operation_failed'), 'error');
+      } finally {
+        this.guardianVpnLoading = false;
+      }
+    },
+
+    async registerEeroNodeBySerial() {
+      if (!this.serialClaimForm.serial) return;
+      try {
+        const res = await fetch('/api/network/eeros/register', {
+          method: 'POST',
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            serial: this.serialClaimForm.serial,
+            location: this.serialClaimForm.location || 'Living Room'
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Error');
+        this.serialClaimForm = { serial: '', location: '' };
+        await this.fetchOverview();
+        this.showToast(this.t('controls.serial_claim_title'), this.t('controls.serial_claim_success'), 'success');
+      } catch (err) {
+        this.showToast(this.t('controls.serial_claim_title'), err.message, 'error');
+      }
+    },
+
+    async askNetworkAssistant() {
+      if (!this.assistantPrompt) return;
+      this.assistantLoading = true;
+      this.assistantReply = '';
+      try {
+        const res = await fetch('/api/network/assistant', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: this.assistantPrompt, stream: false })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          this.assistantReply = data.reply || '';
+        }
+      } catch (e) {
+        console.warn('Assistant error:', e);
+      } finally {
+        this.assistantLoading = false;
+      }
+    },
+
     // =========================================================================
     // DATA FETCHING & POLLING
     // =========================================================================
@@ -1621,6 +2201,8 @@ document.addEventListener('alpine:init', () => {
             await this.fetchOverview();
             if (this.currentTab === 'devices') {
               await this.fetchDevices();
+            } else if (this.currentTab === 'quality-analytics' || this.currentTab === 'analytics') {
+              await this.loadSignalOverview();
             }
           }
         }
@@ -1637,6 +2219,9 @@ document.addEventListener('alpine:init', () => {
         await this.refreshAllData();
         if (this.currentTab === 'speedtest') {
           await this.loadSpeedtestData();
+        } else if (this.currentTab === 'quality-analytics' || this.currentTab === 'analytics') {
+          await this.loadSignalOverview();
+          await this.loadAnalyticsData(true);
         }
         const title = this.t('js.manual_refresh.data_refreshed');
         const msg = this.t('js.manual_refresh.dashboard_synchronized_in_real');
@@ -1665,8 +2250,13 @@ document.addEventListener('alpine:init', () => {
         this.fetchAdGuardSettings(),
         this.fetchMqttSettings(),
         this.fetchAlerts(),
+        this.fetchGuardianVpn(),
         this.loadSpeedtestData(),
       ]);
+      await this.loadSignalOverview();
+      if (this.currentTab === 'quality-analytics' || this.currentTab === 'analytics') {
+        this.loadAnalyticsData();
+      }
       if (this.currentTab === 'devices') {
         if (this.$nextTick) {
           await this.$nextTick();
@@ -1682,6 +2272,7 @@ document.addEventListener('alpine:init', () => {
         const json = await res.json();
         if (json.status === 'success') {
           this.network = json.data.network || {};
+          this.fetchPublicIp();
           this.eeros = json.data.eeros || [];
           this.healthScore = json.data.health_score || 100;
           this.healthDetails = json.data.health_details || null;
@@ -1695,6 +2286,21 @@ document.addEventListener('alpine:init', () => {
         }
       } catch (err) {
         console.error("Fetch overview error:", err);
+      }
+    },
+
+    async fetchPublicIp() {
+      // The server caches lookups for 30 minutes; re-ask every 5 (or 60s when unresolved) or when eero's WAN IP changes.
+      const wanChanged = this.publicIpInfo && this.publicIpInfo.eero_wan_ip !== (this.network.public_ip || null);
+      const ttlMs = (this.publicIpInfo && this.publicIpInfo.public_ip) ? 300000 : 60000;
+      if (this.publicIpInfo && !wanChanged && Date.now() - this.publicIpFetchedAt < ttlMs) return;
+      this.publicIpFetchedAt = Date.now();
+      try {
+        const res = await fetch('/api/network/public-ip');
+        const json = await res.json();
+        if (json.status === 'success') this.publicIpInfo = json.data;
+      } catch (err) {
+        console.error("Fetch public IP error:", err);
       }
     },
 
@@ -1968,6 +2574,12 @@ document.addEventListener('alpine:init', () => {
       return d.toLocaleDateString(this.dateLocale(), { month: 'short', day: 'numeric' });
     },
 
+    deviceVendorLabel(dev) {
+      if (!dev) return '';
+      const parts = [dev.manufacturer, dev.model_name].filter(Boolean);
+      return parts.filter((p, i) => parts.findIndex(x => String(x).toLowerCase() === String(p).toLowerCase()) === i).join(' ');
+    },
+
     formatFirstSeenFull(ts) {
       if (!ts) return '';
       let str = String(ts).trim();
@@ -2201,7 +2813,8 @@ document.addEventListener('alpine:init', () => {
           const prof = (d.profile_name || '').toLowerCase();
           const ipv6 = (d.ipv6 || '').toLowerCase();
           const ipv6List = (d.ipv6_all || d.ipv6_addresses || []).join(' ').toLowerCase();
-          return name.includes(q) || ip.includes(q) || mac.includes(q) || notes.includes(q) || cat.includes(q) || prof.includes(q) || ipv6.includes(q) || ipv6List.includes(q);
+          const vendor = [d.manufacturer, d.model_name, d.reported_hostname].filter(Boolean).join(' ').toLowerCase();
+          return vendor.includes(q) || name.includes(q) || ip.includes(q) || mac.includes(q) || notes.includes(q) || cat.includes(q) || prof.includes(q) || ipv6.includes(q) || ipv6List.includes(q);
         }
 
         return true;
@@ -2274,8 +2887,8 @@ document.addEventListener('alpine:init', () => {
             break;
           }
           case 'download': {
-            const dlA = Number(a.rx_bytes || 0);
-            const dlB = Number(b.rx_bytes || 0);
+            const dlA = Number(a.download_bytes ?? a.rx_bytes ?? 0);
+            const dlB = Number(b.download_bytes ?? b.rx_bytes ?? 0);
             res = dlA - dlB;
             if (res === 0) {
               const nameA = (a.custom_name || a.nickname || a.hostname || '').toLowerCase();
@@ -2285,8 +2898,8 @@ document.addEventListener('alpine:init', () => {
             break;
           }
           case 'upload': {
-            const ulA = Number(a.tx_bytes || 0);
-            const ulB = Number(b.tx_bytes || 0);
+            const ulA = Number(a.upload_bytes ?? a.tx_bytes ?? 0);
+            const ulB = Number(b.upload_bytes ?? b.tx_bytes ?? 0);
             res = ulA - ulB;
             if (res === 0) {
               const nameA = (a.custom_name || a.nickname || a.hostname || '').toLowerCase();
@@ -2407,6 +3020,52 @@ document.addEventListener('alpine:init', () => {
       return { download_mbps: 0, upload_mbps: 0, ping_ms: 0 };
     },
 
+    get gatewayNode() {
+      return (this.eeros || []).find(e => e.is_gateway) || (this.eeros || [])[0] || {};
+    },
+
+    get onlineNodeCount() {
+      return (this.eeros || []).filter(e => ['online', 'green'].includes(e.status)).length;
+    },
+
+    // Dashboard card: connected clients split by Wi-Fi band / wired, plus guest and new counts.
+    get connectedClientSummary() {
+      const connected = (this.devices || []).filter(d => d.connected);
+      const bands = [
+        { key: '6', label: '6 GHz', color: 'bg-violet-500', match: d => String(d.wireless_band || '').startsWith('6') },
+        { key: '5', label: '5 GHz', color: 'bg-sky-500', match: d => String(d.wireless_band || '').startsWith('5') },
+        { key: '2.4', label: '2.4 GHz', color: 'bg-amber-500', match: d => String(d.wireless_band || '').startsWith('2') },
+        { key: 'wired', label: this.t('devices.wired_tag'), color: 'bg-emerald-500', match: d => d.connection_type === 'wired' || d.wireless === false }
+      ];
+      const counted = new Set();
+      const segments = bands.map(b => {
+        const hits = connected.filter(d => !counted.has(d) && b.match(d));
+        hits.forEach(d => counted.add(d));
+        return { key: b.key, label: b.label, color: b.color, count: hits.length };
+      }).filter(s => s.count > 0);
+      return {
+        total: connected.length,
+        known: (this.devices || []).length,
+        guests: connected.filter(d => d.is_guest).length,
+        fresh: (this.devices || []).filter(d => d.is_new).length,
+        segments
+      };
+    },
+
+    // Polyline points (viewBox 100x28) for the dashboard card's download trend, oldest test first.
+    get speedtestSparkline() {
+      const values = (this.speedtestHistory || []).slice(0, 20).reverse().map(t => Number(t.download_mbps) || 0);
+      if (values.length < 2) return '';
+      const max = Math.max(...values);
+      const min = Math.min(...values);
+      const range = max - min || 1;
+      return values.map((v, i) => {
+        const x = (i / (values.length - 1)) * 100;
+        const y = 26 - ((v - min) / range) * 24;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+    },
+
     async openDeviceModal(device) {
       this.selectedDevice = device;
       this.deviceDetailTab = 'general';
@@ -2419,10 +3078,12 @@ document.addEventListener('alpine:init', () => {
         custom_notes: device.custom_notes || '',
         is_favorite: Boolean(device.is_favorite),
         is_low_latency_target: Boolean(device.is_low_latency_target),
-        dns_sync_excluded: Boolean(device.dns_sync_excluded)
+        dns_sync_excluded: Boolean(device.dns_sync_excluded),
+        is_echo_builtin: Boolean(device.is_echo_builtin)
       };
 
       this.deviceSelectedProfileId = device.profile_id || '';
+      this.profileChangeStatus = { state: '', message: '' };
       this.deviceStaticIpInput = device.static_ip || device.ip || '';
       this.newPortForward = { port_from: '', port_to: '', protocol: 'tcp', description: '' };
       this.showDeviceModal = true;
@@ -2650,12 +3311,14 @@ document.addEventListener('alpine:init', () => {
 
         // Aggiorna immediatamente lo stato reattivo in memoria
         Object.assign(this.selectedDevice, {
+          custom_icon: this.deviceMetadataForm.custom_icon,
           custom_name: this.deviceMetadataForm.custom_name,
           category: this.deviceMetadataForm.category,
           custom_notes: this.deviceMetadataForm.custom_notes,
           is_favorite: Boolean(this.deviceMetadataForm.is_favorite),
           is_low_latency_target: Boolean(this.deviceMetadataForm.is_low_latency_target),
-          dns_sync_excluded: Boolean(this.deviceMetadataForm.dns_sync_excluded)
+          dns_sync_excluded: Boolean(this.deviceMetadataForm.dns_sync_excluded),
+          is_echo_builtin: Boolean(this.deviceMetadataForm.is_echo_builtin)
         });
 
         const title = this.t('toasts.saved');
@@ -2663,6 +3326,9 @@ document.addEventListener('alpine:init', () => {
         this.showToast(title, msg, "success");
         this.showDeviceModal = false;
         await this.fetchDevices();
+        // Reload the overview too: it carries `eeros`, so the Mesh Topology picks up
+        // an eero Built-in toggle right away instead of on the next poll (#135).
+        await this.fetchOverview();
       } catch (err) {
         const title = this.t('js.save_device_metadata.save_error');
         this.showToast(title, err.message, "error");
@@ -2780,6 +3446,42 @@ document.addEventListener('alpine:init', () => {
       } catch (err) {
         const title = this.t('js.assign_device_to_profile.assignment_error');
         this.showToast(title, err.message, "error");
+      }
+    },
+
+    // Profile is an eero cloud assignment, so it applies as soon as it is picked (like the static IP actions)
+    // and reports the outcome inline in the details modal instead of waiting for "Save Changes".
+    async changeDeviceProfile() {
+      const dev = this.selectedDevice;
+      if (!dev) return;
+      const newId = this.deviceSelectedProfileId || '';
+      const oldId = dev.profile_id || '';
+      if (newId === oldId) return;
+      const target = (this.profiles || []).find(p => p.id === newId);
+      this.profileChangeStatus = { state: 'saving', message: this.t('device_modal.profile_saving') };
+      try {
+        const key = encodeURIComponent((dev.mac || dev.mac_address || dev.id || '').toLowerCase());
+        const res = await fetch(`/api/devices/${key}/profile`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ profile_id: newId || null })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status === 'error') {
+          throw new Error(data.detail || data.message || `HTTP ${res.status}`);
+        }
+        dev.profile_id = newId || null;
+        dev.profile_name = target ? target.name : null;
+        this.profileChangeStatus = {
+          state: 'success',
+          message: target
+            ? this.t('device_modal.profile_changed', { name: target.name })
+            : this.t('device_modal.profile_removed')
+        };
+        await Promise.all([this.fetchProfiles(), this.fetchDevices()]);
+      } catch (err) {
+        this.deviceSelectedProfileId = oldId;
+        this.profileChangeStatus = { state: 'error', message: this.t('device_modal.profile_error', { error: err.message }) };
       }
     },
 
@@ -2976,6 +3678,34 @@ document.addEventListener('alpine:init', () => {
       }
     },
 
+    // =========================================================================
+    // MAINTENANCE OVERLAY (Issue #117)
+    // =========================================================================
+    enterMaintenance(info = null) {
+      if (info) this.maintenance = info;
+      else if (!this.maintenance) this.maintenance = { stage: 'starting', since: null };
+      if (this.maintenancePollTimer) return;
+      const tick = async () => {
+        try {
+          const res = await fetch('/api/health', { cache: 'no-store' });
+          const data = await res.json();
+          if (data.maintenance) {
+            this.maintenance = data.maintenance;
+          } else if (data.status === 'healthy') {
+            clearInterval(this.maintenancePollTimer);
+            window.location.reload();
+            return;
+          }
+        } catch (e) {
+          // Server restarting: keep the overlay and try again on the next tick.
+        }
+        const since = this.maintenance && this.maintenance.since ? Date.parse(this.maintenance.since) : NaN;
+        this.maintenanceElapsed = Number.isNaN(since) ? 0 : Math.max(0, Math.round((Date.now() - since) / 1000));
+      };
+      this.maintenancePollTimer = setInterval(tick, 2000);
+      tick();
+    },
+
     pollForHealthAndReload() {
       let attempts = 0;
       const maxAttempts = 40;
@@ -3047,17 +3777,96 @@ document.addEventListener('alpine:init', () => {
     // =========================================================================
     // SIGNAL QUALITY & MESH COVERAGE (v1.04.00)
     // =========================================================================
+    buildLiveSignalOverviewFromDevices() {
+      const parseRssi = (val) => {
+        if (val === null || val === undefined || typeof val === 'boolean') return null;
+        if (typeof val === 'number') {
+          const iv = Math.round(val);
+          return iv >= -120 && iv < 0 ? iv : null;
+        }
+        if (typeof val === 'object') {
+          for (const k of ['rx_rssi', 'rssi', 'signal_dbm', 'signal_avg', 'signal', 'signal_strength']) {
+            const p = parseRssi(val[k]);
+            if (p !== null) return p;
+          }
+          return null;
+        }
+        const s = String(val).replace(/[\u2212\u2013\u2014]/g, '-');
+        const m = s.match(/-\s*(\d+(?:\.\d+)?)/);
+        if (!m) return null;
+        const iv = -Math.round(parseFloat(m[1]));
+        return iv >= -120 && iv < 0 ? iv : null;
+      };
+
+      const rawDevs = Array.isArray(this.devices) ? this.devices : [];
+      const wirelessDevs = [];
+      for (const d of rawDevs) {
+        if (d.wireless === false || String(d.connection_type || '').toLowerCase() === 'wired') continue;
+        const rssi = parseRssi(d.signal_rssi ?? d.rssi ?? d.signal ?? d.signal_avg ?? (d.connectivity && (d.connectivity.signal ?? d.connectivity.signal_avg ?? d.connectivity.rx_rssi)));
+        const mac = String(d.mac || d.mac_address || '').toLowerCase().trim();
+        if (!mac || rssi === null) continue;
+        wirelessDevs.push({
+          mac_address: mac,
+          hostname: d.custom_name || d.nickname || d.hostname || mac,
+          signal_rssi: rssi,
+          frequency_band: d.frequency_band || d.wireless_band || 'Wi-Fi',
+          channel: d.channel || null,
+          connected_eero_name: d.connected_eero_name || d.eero_name || '',
+          connected: Boolean(d.connected),
+        });
+      }
+      if (wirelessDevs.length === 0) return null;
+      const active = wirelessDevs.filter(d => d.connected);
+      const target = active.length > 0 ? active : wirelessDevs;
+      const total = target.length;
+      const avg = Math.round((target.reduce((acc, d) => acc + d.signal_rssi, 0) / total) * 10) / 10;
+      const exc = target.filter(d => d.signal_rssi >= -50);
+      const good = target.filter(d => d.signal_rssi >= -65 && d.signal_rssi < -50);
+      const fair = target.filter(d => d.signal_rssi >= -75 && d.signal_rssi < -65);
+      const weak = target.filter(d => d.signal_rssi < -75);
+      return {
+        total_wireless_devices: total,
+        average_rssi: avg,
+        excellent_count: exc.length,
+        good_count: good.length,
+        fair_count: fair.length,
+        weak_count: weak.length,
+        excellent_pct: Math.round((exc.length / total) * 1000) / 10,
+        good_pct: Math.round((good.length / total) * 1000) / 10,
+        fair_pct: Math.round((fair.length / total) * 1000) / 10,
+        weak_pct: Math.round((weak.length / total) * 1000) / 10,
+        weak_devices: weak,
+        devices: wirelessDevs,
+      };
+    },
+
     async loadSignalOverview() {
       try {
-        const res = await fetch('/api/metrics/signal/overview');
+        const res = await fetch('/api/metrics/signal/overview', {
+          headers: this.getAuthHeaders()
+        });
         if (res.ok) {
           const data = await res.json();
           if (data.status === 'success' && data.overview) {
-            this.signalOverview = data.overview;
+            let ov = data.overview;
+            if ((!ov.total_wireless_devices || ov.total_wireless_devices === 0) && Array.isArray(this.devices) && this.devices.length > 0) {
+              const fallbackOv = this.buildLiveSignalOverviewFromDevices();
+              if (fallbackOv) ov = fallbackOv;
+            }
+            this.signalOverview = ov;
             if (!this.selectedSignalDeviceMac && this.signalOverview.devices && this.signalOverview.devices.length > 0) {
               this.selectedSignalDeviceMac = this.signalOverview.devices[0].mac_address;
               await this.loadDeviceSignalHistory();
             }
+            return;
+          }
+        }
+        const fallbackOv = this.buildLiveSignalOverviewFromDevices();
+        if (fallbackOv) {
+          this.signalOverview = fallbackOv;
+          if (!this.selectedSignalDeviceMac && this.signalOverview.devices && this.signalOverview.devices.length > 0) {
+            this.selectedSignalDeviceMac = this.signalOverview.devices[0].mac_address;
+            await this.loadDeviceSignalHistory();
           }
         }
       } catch (err) {
@@ -3069,12 +3878,29 @@ document.addEventListener('alpine:init', () => {
       if (!this.selectedSignalDeviceMac) return;
       this.signalLoading = true;
       try {
-        const res = await fetch(`/api/metrics/signal/history?mac=${encodeURIComponent(this.selectedSignalDeviceMac)}&hours=${this.signalHistoryHours}`);
+        const res = await fetch(`/api/metrics/signal/history?mac=${encodeURIComponent(this.selectedSignalDeviceMac)}&hours=${this.signalHistoryHours}`, {
+          headers: this.getAuthHeaders()
+        });
         if (res.ok) {
           const data = await res.json();
-          if (data.status === 'success' && data.history) {
+          if (data.status === 'success' && Array.isArray(data.history) && data.history.length > 0) {
             this.renderSignalChart(data.history);
+            return;
           }
+        }
+        const liveDev = (this.signalOverview && Array.isArray(this.signalOverview.devices))
+          ? this.signalOverview.devices.find(d => String(d.mac_address || '').toLowerCase() === String(this.selectedSignalDeviceMac || '').toLowerCase())
+          : null;
+        if (liveDev && typeof liveDev.signal_rssi === 'number') {
+          this.renderSignalChart([{
+            timestamp: new Date().toISOString(),
+            mac_address: liveDev.mac_address,
+            hostname: liveDev.hostname,
+            signal_rssi: liveDev.signal_rssi,
+            frequency_band: liveDev.frequency_band,
+            channel: liveDev.channel,
+            connected_eero_name: liveDev.connected_eero_name
+          }]);
         }
       } catch (err) {
         console.error("Load device signal history error:", err);
@@ -3308,7 +4134,10 @@ document.addEventListener('alpine:init', () => {
 
     async fetchFocusMode() {
       try {
-        const res = await fetch('/api/automations/focus-mode');
+        const res = await fetch('/api/automations/focus-mode', {
+          headers: this.getAuthHeaders()
+        });
+        if (!res.ok) return;
         const json = await res.json();
         if (json.status === 'success') {
           this.focusModeActive = json.active;
@@ -3324,10 +4153,13 @@ document.addEventListener('alpine:init', () => {
       try {
         const res = await fetch('/api/automations/focus-mode', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ active: targetState })
         });
-        const json = await res.json();
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(json.detail || json.message || `HTTP ${res.status}`);
+        }
         this.focusModeActive = json.active;
         const title = targetState 
           ? (this.t('js.toggle_focus_mode.gaming_mode_activated'))
@@ -3346,7 +4178,10 @@ document.addEventListener('alpine:init', () => {
 
     async fetchNightMode() {
       try {
-        const res = await fetch('/api/automations/night-mode');
+        const res = await fetch('/api/automations/night-mode', {
+          headers: this.getAuthHeaders()
+        });
+        if (!res.ok) return;
         const json = await res.json();
         if (json.status === 'success') {
           this.nightMode = json;
@@ -3358,11 +4193,15 @@ document.addEventListener('alpine:init', () => {
 
     async saveNightMode() {
       try {
-        await fetch('/api/automations/night-mode', {
+        const res = await fetch('/api/automations/night-mode', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(this.nightMode)
         });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || errData.message || `HTTP ${res.status}`);
+        }
         const title = this.t('js.save_night_mode.night_mode');
         const msg = this.t('js.save_night_mode.led_schedule_saved_successfully');
         this.showToast(title, msg, "success");
@@ -3374,10 +4213,16 @@ document.addEventListener('alpine:init', () => {
 
     async fetchNotificationSettings() {
       try {
-        const res = await fetch('/api/automations/notifications');
+        const res = await fetch('/api/automations/notifications', {
+          headers: this.getAuthHeaders()
+        });
+        if (!res.ok) return;
         const json = await res.json();
         if (json.status === 'success') {
-          this.notificationSettings = json;
+          this.notificationSettings = {
+            ...this.notificationSettings,
+            ...json
+          };
         }
       } catch (err) {
         console.error("Fetch notifications settings error:", err);
@@ -3386,14 +4231,18 @@ document.addEventListener('alpine:init', () => {
 
     async saveNotificationSettings() {
       try {
-        await fetch('/api/automations/notifications', {
+        const res = await fetch('/api/automations/notifications', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             ...this.notificationSettings,
             language: this.currentLanguage
           })
         });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || errData.message || `HTTP ${res.status}`);
+        }
         const title = this.t('js.save_notification_settings.notifications_saved');
         const msg = this.t('js.save_notification_settings.alert_channel_settings_updated');
         this.showToast(title, msg, "success");
@@ -3407,14 +4256,24 @@ document.addEventListener('alpine:init', () => {
       try {
         const res = await fetch('/api/automations/notifications/test', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ language: this.currentLanguage })
         });
-        const json = await res.json();
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(json.detail || json.message || `HTTP ${res.status}`);
+        }
         const title = this.t('js.test_notifications.test_sent');
         const okLabel = this.t('js.test_notifications.status_ok');
         const noLabel = this.t('js.test_notifications.status_no');
-        this.showToast(title, `Telegram: ${json.telegram_sent ? okLabel : noLabel} | Webhook: ${json.webhook_sent ? okLabel : noLabel}`, 'info');
+        const parts = [
+          `Telegram: ${json.telegram_sent ? okLabel : noLabel}`,
+          `Webhook: ${json.webhook_sent ? okLabel : noLabel}`,
+          `Discord: ${json.discord_sent ? okLabel : noLabel}`,
+          `Pushover: ${json.pushover_sent ? okLabel : noLabel}`,
+          `Ntfy: ${json.ntfy_sent ? okLabel : noLabel}`
+        ];
+        this.showToast(title, parts.join(' | '), 'info');
       } catch (err) {
         const title = this.t('js.test_notifications.test_error');
         this.showToast(title, err.message, "error");
@@ -3436,7 +4295,10 @@ document.addEventListener('alpine:init', () => {
 
     async fetchDnsSettings() {
       try {
-        const res = await fetch('/api/automations/dns');
+        const res = await fetch('/api/automations/dns', {
+          headers: this.getAuthHeaders()
+        });
+        if (!res.ok) return;
         const json = await res.json().catch(() => ({}));
         if (json.status === 'success') {
           this.dnsSettings = {
@@ -3457,6 +4319,7 @@ document.addEventListener('alpine:init', () => {
               drop_ipv6: Boolean(i.drop_ipv6),
               insecure_tls: i.insecure_tls === true,
               tls_url: i.insecure_tls === true ? this.normalizeDnsUrl(i.url) : '',
+              saved_url: this.normalizeDnsUrl(i.url),
               last_sync_time: i.last_sync_time || '',
               last_sync_status: i.last_sync_status || '',
               last_sync_count: i.last_sync_count || 0
@@ -3542,7 +4405,7 @@ document.addEventListener('alpine:init', () => {
         };
         const res = await fetch('/api/automations/dns', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload)
         });
         const json = await res.json().catch(() => ({}));
@@ -3580,7 +4443,7 @@ document.addEventListener('alpine:init', () => {
         };
         const res = await fetch('/api/automations/dns/test', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload)
         });
         const json = await res.json().catch(() => ({}));
@@ -3608,7 +4471,7 @@ document.addEventListener('alpine:init', () => {
       try {
         const res = await fetch('/api/automations/dns/test', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({})
         });
         const json = await res.json().catch(() => ({}));
@@ -3635,7 +4498,7 @@ document.addEventListener('alpine:init', () => {
       try {
         const res = await fetch('/api/automations/dns/sync', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ instance_id: inst.id })
         });
         const json = await res.json().catch(() => ({}));
@@ -3663,7 +4526,7 @@ document.addEventListener('alpine:init', () => {
       try {
         const res = await fetch('/api/automations/dns/sync', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({})
         });
         const json = await res.json().catch(() => ({}));
@@ -3690,7 +4553,10 @@ document.addEventListener('alpine:init', () => {
     // =========================================================================
     async fetchAdGuardSettings() {
       try {
-        const res = await fetch('/api/automations/adguard');
+        const res = await fetch('/api/automations/adguard', {
+          headers: this.getAuthHeaders()
+        });
+        if (!res.ok) return;
         const json = await res.json().catch(() => ({}));
         if (json.status === 'success') {
           this.adguardSettings = {
@@ -3727,7 +4593,7 @@ document.addEventListener('alpine:init', () => {
         };
         const res = await fetch('/api/automations/adguard', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload)
         });
         const json = await res.json().catch(() => ({}));
@@ -3764,7 +4630,7 @@ document.addEventListener('alpine:init', () => {
         };
         const res = await fetch('/api/automations/adguard/test', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload)
         });
         const json = await res.json().catch(() => ({}));
@@ -3797,7 +4663,7 @@ document.addEventListener('alpine:init', () => {
         };
         const res = await fetch('/api/automations/adguard/sync', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload)
         });
         const json = await res.json().catch(() => ({}));
@@ -3824,7 +4690,10 @@ document.addEventListener('alpine:init', () => {
     // =========================================================================
     async fetchMqttSettings() {
       try {
-        const res = await fetch('/api/automations/mqtt/config');
+        const res = await fetch('/api/automations/mqtt/config', {
+          headers: this.getAuthHeaders()
+        });
+        if (!res.ok) return;
         const json = await res.json();
         const cfg = (json && typeof json === 'object') ? (json.config || json) : null;
         if (cfg && typeof cfg === 'object') {
@@ -3856,7 +4725,8 @@ document.addEventListener('alpine:init', () => {
         base_topic: this.mqttSettings.base_topic || 'eero',
         discovery_enabled: this.mqttSettings.discovery_enabled !== false,
         discovery_prefix: this.mqttSettings.ha_discovery_prefix || this.mqttSettings.discovery_prefix || 'homeassistant',
-        publish_interval: this.mqttSettings.publish_interval || 60
+        publish_interval: this.mqttSettings.publish_interval || 60,
+        live_interval: Number(this.mqttSettings.live_interval || 0)
       };
       this.showMqttPassword = false;
       this.showMqttModal = true;
@@ -3878,7 +4748,8 @@ document.addEventListener('alpine:init', () => {
           base_topic: (this.mqttModalForm.base_topic || 'eero').trim() || 'eero',
           discovery_enabled: Boolean(this.mqttModalForm.discovery_enabled),
           ha_discovery_prefix: (this.mqttModalForm.discovery_prefix || 'homeassistant').trim() || 'homeassistant',
-          publish_interval: parseInt(this.mqttModalForm.publish_interval, 10) || 60
+          publish_interval: parseInt(this.mqttModalForm.publish_interval, 10) || 60,
+          live_interval: Math.max(0, parseInt(this.mqttModalForm.live_interval, 10) || 0)
         };
         if (this.mqttModalForm.password) {
           payload.password = this.mqttModalForm.password;
@@ -3886,7 +4757,7 @@ document.addEventListener('alpine:init', () => {
 
         const res = await fetch('/api/automations/mqtt/config', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload)
         });
         const json = await res.json().catch(() => ({}));
@@ -3926,7 +4797,7 @@ document.addEventListener('alpine:init', () => {
         }
         const res = await fetch('/api/automations/mqtt/test', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: payload ? JSON.stringify(payload) : null
         });
         const json = await res.json().catch(() => ({}));
@@ -3953,7 +4824,7 @@ document.addEventListener('alpine:init', () => {
       try {
         const res = await fetch('/api/automations/mqtt/config', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ enabled: nextState })
         });
         const json = await res.json().catch(() => ({}));
@@ -3976,7 +4847,10 @@ document.addEventListener('alpine:init', () => {
 
     async fetchAlerts() {
       try {
-        const res = await fetch('/api/automations/alerts');
+        const res = await fetch('/api/automations/alerts', {
+          headers: this.getAuthHeaders()
+        });
+        if (!res.ok) return;
         const json = await res.json();
         if (json.status === 'success') {
           this.alertsList = json.alerts || [];
@@ -3988,7 +4862,10 @@ document.addEventListener('alpine:init', () => {
 
     async fetchDigestSettings() {
       try {
-        const res = await fetch('/api/automations/digest');
+        const res = await fetch('/api/automations/digest', {
+          headers: this.getAuthHeaders()
+        });
+        if (!res.ok) return;
         const json = await res.json();
         if (json.status === 'success') {
           this.digestSettings.enabled = Boolean(json.enabled);
@@ -4017,7 +4894,7 @@ document.addEventListener('alpine:init', () => {
           : 21;
         const res = await fetch('/api/automations/digest', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             enabled: Boolean(this.digestSettings.enabled),
             hour: targetHour
@@ -4048,7 +4925,7 @@ document.addEventListener('alpine:init', () => {
       try {
         const res = await fetch('/api/automations/digest/generate', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ language: this.currentLanguage })
         });
         const json = await res.json();
@@ -4325,7 +5202,7 @@ document.addEventListener('alpine:init', () => {
       text = text
         .replace(/\[(.*?)\]\((.*?)\)/g, (match, label, href) => {
           const cleanHref = (href || '').trim();
-          if (/^(?:https?:\/\/|mailto:|\/|#)/i.test(cleanHref)) {
+          if (/^(?:https?:\/\/|mailto:|\/(?!\/)|#)/i.test(cleanHref)) {
             return `<a href="${cleanHref}" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:text-sky-300 underline font-medium">${label}</a>`;
           }
           return `<span class="text-sky-400 font-medium">${label}</span>`;
@@ -4485,6 +5362,9 @@ document.addEventListener('alpine:init', () => {
             this.healthDetails = data.data.health_details || null;
             this.lastPollTime = data.data.last_poll_time;
           }
+          this.publicIpInfo = null;
+          this.publicIpFetchedAt = 0;
+          await this.fetchPublicIp();
           await this.fetchAvailableNetworks();
           await this.fetchTopHogs(this.topHogsPeriod);
           this.showToast(this.t('toasts.network_switched'), this.t('toasts.network_switched_desc', { network: networkId }), 'success');
@@ -5310,6 +6190,9 @@ document.addEventListener('alpine:init', () => {
           if (res.ok) {
             const data = await res.json();
             this.currentUser = data.user;
+            if (this.currentUser && this.currentUser.role === 'viewer' && typeof localStorage !== 'undefined' && !localStorage.getItem('eero_dashboard_view_mode')) {
+              this.dashboardViewMode = 'simple';
+            }
           }
         } catch (e) {}
         return;
@@ -5321,6 +6204,9 @@ document.addEventListener('alpine:init', () => {
         if (res.ok) {
           const data = await res.json();
           this.currentUser = data.user;
+          if (this.currentUser && this.currentUser.role === 'viewer' && typeof localStorage !== 'undefined' && !localStorage.getItem('eero_dashboard_view_mode')) {
+            this.dashboardViewMode = 'simple';
+          }
         } else {
           this.localAuthToken = null;
           if (typeof localStorage !== 'undefined') localStorage.removeItem('eero_local_auth_token');
@@ -5419,6 +6305,9 @@ document.addEventListener('alpine:init', () => {
             if (typeof localStorage !== 'undefined') localStorage.removeItem('eero_local_auth_token');
           }
           this.currentUser = data.user;
+          if (this.currentUser && this.currentUser.role === 'viewer' && typeof localStorage !== 'undefined' && !localStorage.getItem('eero_dashboard_view_mode')) {
+            this.dashboardViewMode = 'simple';
+          }
           this.lastUserActivity = Date.now();
           this.showLocalLoginModal = false;
           this.localLoginData = { username: '', password: '', remember_me: false, error: '' };
@@ -5637,7 +6526,7 @@ document.addEventListener('alpine:init', () => {
       if (preset === 'all') {
         const allKeys = this.permissionsCatalog.length 
           ? this.permissionsCatalog.map(p => p.key) 
-          : ['view_topology', 'view_clients', 'view_analytics', 'view_logs', 'action_reboot_nodes', 'action_pause_devices', 'action_manage_rules', 'action_sync_dns', 'action_manage_users', 'action_system_backup'];
+          : ['view_topology', 'view_clients', 'view_analytics', 'view_logs', 'action_reboot_nodes', 'action_pause_devices', 'action_manage_rules', 'action_sync_dns', 'action_manage_users', 'action_system_backup', 'action_toggle_demo', 'action_change_language'];
         this.userForm.permissions = allKeys;
         this.userForm.role = 'admin';
       } else if (preset === 'readonly') {

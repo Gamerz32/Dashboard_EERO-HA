@@ -14,8 +14,15 @@ I rilasci seguono il formato di versionamento del progetto (`MAJOR.MINOR.PATCH`)
 | **v1.4.1 (v1.4.01)** | ⚡ **Fix Elezione Primary Gateway Mesh (Issue #26), Rilevamento Backhaul Wi-Fi 6 GHz & Fix Filtri Banda Dispositivi** | Risoluzione elezione corretta Gateway primario con PoE e link multi-porta (Issue #26), riconoscimento e styling backhaul 6 GHz sui nodi mesh, fix ReferenceError nei filtri frequenza dispositivi. |
 | **v1.6.0** | 📰 **eeroOS Release Notes Hub, 🤖 AI Network Diagnostics, 🔐 Local RBAC, ⏱️ Smart Automations, 🏡 Homelab Bridge & 🔍 Reverse Client Enrichment (Issue #57)** | Hub autonomo note di rilascio eeroOS (Zendesk REST API & r/amazoneero); Diagnostica intelligente in linguaggio naturale, Gestione Utenti Locali & RBAC granulare, Sticky Clients & Roaming Advisor, Anomaly Detection traffico notturno, Parental Scheduling, Gestione Log di Sistema, Home Assistant MQTT Auto-Discovery, Metriche Prometheus, Multi-Notifier, Local Asset Bundling (Issue #58), Device First Seen Sorting & Relative Time (Issue #60) e Reverse Client Enrichment IPv6 ULA via NDP / AdGuard (Issue #57). |
 | **v1.6.1** | 🎛️ **Table Columns, 🏠 MQTT UI, 🛡️ Hardening, 🔐 "Ricordami" Auth & 🗄️ Synology DSM** | Selettore visuale colonne + Modale visuale MQTT / Home Assistant + Hardening CVE Docker Scout + Gestione sessioni con opzione "Ricordami" + Template di deploy per Synology DSM 7.2+ Container Manager (PR #66). |
-| **v1.6.2** | 🚀 **Auto-Update Prompt, 🌐 100% i18n, 🛡️ Pi-hole RFC 1123, 🏠 MQTT Tracking, 🔒 TLS Logs, 🕒 Local TZ, 🧹 ULA Retention & 🎨 UI Polish** | Proposta aggiornamenti con changelog ridotto, parità traduzioni 100% (PR #79, PR #94, Issue #82), Pi-hole v6 RFC 1123 (Issue #83), persistenza & tracking MQTT con stato not_home (Issue #81, #92), logging SSLCertVerificationError (Issue #89), visualizzazione log in fuso orario locale browser (Issue #91), retention ULA 7gg & pulizia manuale (Issue #88), fix Firefox (Issue #80), serializzazione webhook (Issue #85), layout compatto banda/canale (PR #95) e rifiniture UI/UX (Issue #84). |
-| **v1.7.0** | 🚀 **Amazon OAuth (Issue #93), 🤖 eero AI Chatbot, 📶 Mesh Placement, 🛡️ IPv6 Firewall & Ntfy (Issue #90), 🎨 Follow System Theme (Issue #86) & 🌍 European i18n** | Autenticazione nativa Amazon OAuth2/PKCE per risolvere 401 su account migrati (Issue #93), assistente AI streaming eero Cloud, placement test mesh, regole firewall IPv6 & dispatcher ntfy (Issue #90), selettore tema a 3 stati OS (Issue #86), onboarding 1:1 ed espansione multilingua europea (7 lingue). |
+| **v1.6.2** | 🚀 **Auto-Update Prompt, 🌐 100% i18n, 🛡️ Pi-hole RFC 1123, 🏠 MQTT Tracking, 🔒 TLS Logs, 🕒 Local TZ, 🧹 ULA Retention & 🎨 UI Polish** | Proposta aggiornamenti con changelog ridotto, parità traduzioni 100% e manuale Markdown per lingua (PR #79, PR #94, PR #97, Issue #82), Pi-hole v6 RFC 1123 (Issue #83), persistenza & tracking MQTT con stato not_home (Issue #81, #92), logging SSLCertVerificationError (Issue #89), visualizzazione log in fuso orario locale browser (Issue #91), retention ULA 7gg & pulizia manuale (Issue #88), fix Firefox (Issue #80), serializzazione webhook (Issue #85), layout compatto banda/canale e auto-fit colonne (PR #95, PR #97) e rifiniture UI/UX (Issue #84). |
+| **v1.7.0** | 🚀 **Amazon OAuth (#93), 🔊 Echo Nodes (#96), 🌉 Bridge Gateway Fix (#105, #129), 🛡️ Pi-hole & DNS (#98, #99), 🏠 MQTT & Pushover UI (#100, #101, #103, #104, #128), 🤖 AI Checklist (#102), 🛡️ IPv6 Firewall & Ntfy (#90), 🎨 System Theme (#86), 🌍 European i18n & 🌟 Simplified Basic Dashboard** | Autenticazione nativa Amazon OAuth2/PKCE (#93), nodi mesh extender Amazon Echo "eero Built-in" con persistenza e stato presenza Home Assistant (#96), elezione Gateway primario in Bridge Mode via `is_primary_node` & LLDP (#105, #129), deduplicazione IP e pruning conflitti Pi-hole (#99), risoluzione DNS custom e preservazione credenziali (#98), UI completa per Pushover & Discord (#100), fix MQTT (`Mbit/s` #104, `last_seen_connected` #101, auto-update nome discovery #103, pulizia entità rimosse "gone-away" #128), verifica stato Band Steering in AI Diagnostics (#102), regole firewall IPv6 & ntfy (#90), tema OS a 3 stati (#86), AI Chatbot, placement test, espansione a 7 nuove lingue europee e dashboard alternativa super-semplificata per utenti base. |
+| **v1.8.0** | 🧹 **Clean Architecture, Code Modularization & Technical Debt Elimination** | Rifattorizzazione profonda e semplificazione del codice: estrazione mock demo in fixture separate, modularizzazione di `eero_client.py` per domini, scomposizione di `app.js` in moduli/store ESM puliti, divisione di `index.html` in componenti Jinja2 e consolidamento helper DRY con parità funzionale al 100% e test di regressione. |
+| **v1.8.1** | 🚀 **Core Multi-Platform Foundations, 🔔 Apprise Notifications, 🌐 Public WAN IP, 🖥️ Homelab Kiosk/iFrame, 🛠️ Maintenance UI, 📖 In-App Guides, 👥 Guest Network & 🎛️ Native eero Settings (#110, #111, #115-#118, #131, #152)** | Fondamenta per distribuzioni multi-piattaforma (`DATA_DIR` per OS, `sys._MEIPASS`), canale notifiche universale **Apprise** per Teams/Slack/Google Chat/Gotify (#111 - `@richlilly2004`), rilevamento e API per vero IP pubblico WAN anche dietro modem/doppio NAT (#115 - `@BaRaD5`), supporto embed per dashboard Homelab (Homarr/Dashy) e vista Kiosk (#116 - `@stevehoek`), banner informativo Web UI per auto-riparazione SQLite/manutenzione (#117 - `@stevehoek`), guide contestuali puntuali passo-passo per utenti non esperti su tutte le funzioni, separazione/riconoscimento dispositivi su rete ospiti con automazioni Home Assistant (#131 - `@SecurityJon`), e controllo nativo delle impostazioni eero (SQM, IPv6, UPnP, Band Steering, WPA3, Thread, Local DNS Caching), slider luminosità LED per nodo/globale e hub centralizzato Port Forwarding & Prenotazioni DHCP (#152 - `@lnlyssg`). |
+| **v1.8.2** | 🗄️ **NAS & Proxmox Community Ecosystem (Unraid CA, Synology NAS, Proxmox VE Community Script, Linux systemd) (#119-#122)** | Template ufficiale **Unraid Community Applications** (#120 - `@rvs007`), supporto seamless auto-update e deploy per **Synology NAS** Container Manager (#121 - `@jonmacdonald`), script ufficiale 1-clic in **Proxmox VE Community Scripts** in LXC Debian (#119 - `@BaRaD5`) e installer nativo Linux con unit `systemd` e pacchetti `.deb` / `.rpm` (#122 - `@jpatchMC`). |
+| **v1.8.3** | 🏠 **Home Assistant OS Add-on (Ingress), 🛡️ NextDNS Cloud Rewrites Sync & 📦 PyPI Package (#123-#125)** | Add-on ufficiale per **Home Assistant OS** con visualizzazione nativa nella sidebar via Ingress (#123 - `@tekzer0`), sincronizzazione automatica nomi host/IP con le Rewrites di **NextDNS** via REST API (#124 - `@XprofQ`) e pubblicazione su **PyPI** con installatore CLI standalone `pipx` (#125). |
+| **v1.8.4** | 🖥️ **Native Desktop Applications (Windows .exe & macOS .dmg Universal Binary con Tray/WebView) (#126, #127)** | Applicazione nativa Windows con installer/portabile `.exe`, System Tray icon e finestra WebView2 (#126) e applicazione nativa macOS con pacchetto `.dmg` Universal Binary (Apple Silicon/Intel), icona Menu Bar e WebKit (#127 - `@stevehoek`). |
+| **v1.8.5** | 🤖 **AI In-App Copilot, 🩺 Log Doctor & 📡 Per-Node Wi-Fi Radio Telemetry (#145)** | Assistente AI per diagnosi immediata con 1-clic su errori e warning dei log (Knowledge Base locale offline a zero costi + LLM/Ollama opzionale), validazione preventiva delle configurazioni (Setup Copilot) e statistiche radio Wi-Fi storiche a 24h per nodo/banda (RSSI, carico Airtime/busyness e metriche RF - #145 `@rvs007`). |
+| **v1.9.0** | 🌐 **Multi-Network Architecture & Simultaneous Polling (Issue #114)** | Supporto completo alla gestione contemporanea di più reti eero da una singola istanza della dashboard: poller multi-tenant, caching isolato per `network_id` e navigazione indipendente in schede del browser separate senza conflitti server-side (#114 - `@stevehoek`). |
 
 ---
 
@@ -71,13 +78,50 @@ gantt
     MQTT Device Tracker not_home & Pacing (Issue #92)  :done, v1_62_mqtt, 2026-10-29, 1d
     Parità i18n & Layout Banda/Canale (PR #94, PR #95) :done, v1_62_ui, 2026-10-29, 1d
     section v1.7.0 - Mobile Parity, Amazon Auth & European i18n
-    Amazon OAuth2 / PKCE Login Flow (Issue #93)        : v1_7_auth, 2026-11-05, 4d
-    eero Cloud AI Streaming Assistant                 : v1_7_chat, after v1_7_auth, 3d
-    Mesh Node Placement Test & Guardian VPN Entitlements: v1_7_diag, after v1_7_chat, 2d
-    Mobile Parity IPv6 Firewall & Ntfy (Issue #90)     : v1_7_firewall, after v1_7_diag, 3d
-    Mobile Onboarding 1:1 (Create Net, Serial Claim)  : v1_7_onboard, after v1_7_firewall, 4d
-    European i18n (FR, ES, DE, NL, PT, PL, EL)        : v1_7_i18n, after v1_7_onboard, 4d
-    Follow System Theme 3-State (Issue #86)            : v1_7_theme, after v1_7_i18n, 1d
+    Amazon OAuth2 / PKCE Login Flow (Issue #93)        :done, v1_7_auth, 2026-11-05, 4d
+    eero Cloud AI Streaming Assistant                 :done, v1_7_chat, after v1_7_auth, 3d
+    Mesh Node Placement Test & Guardian VPN Entitlements:done, v1_7_diag, after v1_7_chat, 2d
+    Mobile Parity IPv6 Firewall & Ntfy (Issue #90)     :done, v1_7_firewall, after v1_7_diag, 3d
+    Mobile Onboarding 1:1 (Create Net, Serial Claim)  :done, v1_7_onboard, after v1_7_firewall, 4d
+    European i18n (FR, ES, DE, NL, PT, PL, EL)        :done, v1_7_i18n, after v1_7_onboard, 4d
+    Follow System Theme 3-State (Issue #86)            :done, v1_7_theme, after v1_7_i18n, 1d
+    Amazon Echo 'eero Built-in' Nodes (Issue #96)      :done, v1_7_echo, after v1_7_theme, 2d
+    Bridge Gateway, Pi-hole IP Owner, MQTT & UI Fixes (#98-#105):done, v1_7_fixes, 2026-11-06, 3d
+    Devices Card View, Richer Home Cards & Product Images (PR #107):done, v1_7_cards, after v1_7_fixes, 2d
+    Simplified Basic Dashboard & RBAC (action_demo, action_lang):done, v1_7_simple, after v1_7_cards, 1d
+    section v1.8.0 - Clean Architecture & Modularization
+    Demo Fixtures Extraction & Backend Split            :active, v1_80_clean_be, after v1_7_simple, 3d
+    Modular ESM Split of app.js & Alpine Stores         :v1_80_clean_fe, after v1_80_clean_be, 4d
+    Template De-monolithing index.html Partials         :v1_80_clean_tpl, after v1_80_clean_fe, 2d
+    Full Regression Test Suite Hardening                :v1_80_clean_tests, after v1_80_clean_tpl, 2d
+    section v1.8.1 - Core Foundations, Apprise & Quick Wins
+    Path & Runtime Detection (DATA_DIR / MEIPASS) (#118):v1_81_core, after v1_80_clean_tests, 2d
+    Apprise Universal Notifications (#111)              :done, v1_81_apprise, after v1_81_core, 2d
+    Public WAN IP & Double-NAT Detection (#115)         :done, v1_81_wan, after v1_81_apprise, 1d
+    Homelab Embed iFrame & Kiosk Mode (#116)            :v1_81_kiosk, after v1_81_wan, 1d
+    Maintenance & Housekeeping Mode UI Overlay (#117)   :done, v1_81_maint, after v1_81_kiosk, 1d
+    In-App Step-by-Step Guides for Non-Tech Users       :v1_81_guides, after v1_81_maint, 2d
+    Guest Network Device Separation & MQTT (#131)       :done, v1_81_guest, after v1_81_guides, 2d
+    Native eero Settings, LED Brightness & Port Forwards (#152) :v1_81_eero_settings, after v1_81_guest, 3d
+    section v1.8.2 - NAS & Proxmox Community
+    Unraid Community Apps XML Template (#120)           :v1_82_unraid, after v1_81_eero_settings, 2d
+    Synology Container Manager Seamless Update (#121)   :v1_82_syno, after v1_82_unraid, 2d
+    Proxmox VE Community Script LXC (#119)              :v1_82_proxmox, after v1_82_syno, 2d
+    Linux Native systemd Installer, .deb & .rpm (#122)  :v1_82_linux, after v1_82_proxmox, 2d
+    section v1.8.3 - Home Assistant & NextDNS
+    Home Assistant OS Add-on with Ingress (#123)        :v1_83_ha, after v1_82_linux, 3d
+    NextDNS Cloud Rewrites Sync REST API (#124)         :v1_83_nextdns, after v1_83_ha, 2d
+    PyPI (pipx) Package Distribution (#125)             :v1_83_pypi, after v1_83_nextdns, 1d
+    section v1.8.4 - Desktop Apps
+    Windows Native Desktop App (.exe) (#126)            :v1_84_win, after v1_83_pypi, 3d
+    macOS Native Desktop App (.dmg) (#127)              :v1_84_mac, after v1_84_win, 3d
+    section v1.8.5 - AI Copilot, Log Doctor & Radio Stats
+    Log Doctor & Proactive Knowledge Base Matching     :v1_85_doc, after v1_84_mac, 3d
+    Setup Copilot & Preventive Config Validation       :v1_85_copilot, after v1_85_doc, 2d
+    Optional Conversational LLM / Ollama Module        :v1_85_llm, after v1_85_copilot, 2d
+    Per-Node Wi-Fi Radio Stats & 24h Graph (#145)      :v1_85_radio, after v1_85_llm, 3d
+    section v1.9.0 - Multi-Network Architecture
+    Multi-Network Simultaneous Polling & Cache (#114)   :v1_9_multinet, after v1_85_radio, 5d
 ```
 
 ---
@@ -811,53 +855,49 @@ gantt
 - [x] **Rimozione Hard Limit 50 Dispositivi & Pacing Asincrono:** Esteso il limite di apparati tracciati a 250 con pacing non bloccante (`asyncio.sleep(0.005)` ogni 10 dispositivi) per scongiurare picchi di carico e congestione del broker MQTT.
 - [x] **Deduplicazione Config Topic Retained:** Pubblicazione del topic MQTT Discovery (`homeassistant/device_tracker/.../config`) con flag `retain=True` eseguita esclusivamente alla prima rilevazione o al riavvio del worker, evitando riscritture inutili e spam ad ogni intervallo di telemetria.
 
-#### 14. 🌐 Layout Tabella Dispositivi & Parità Traduzioni Residue (PR #94 & PR #95 - @todddube)
+#### 14. 🌐 Layout Tabella Dispositivi, Manuale Markdown per Lingua & Parità Traduzioni (PR #94, PR #95 & PR #97 - @todddube)
 - [x] **Frequenza e Canale Wi-Fi Sovrapposti:** Layout compatto con frequenza Wi-Fi (2.4 GHz, 5 GHz, 6 GHz) posizionata direttamente sopra il canale per ottimizzare lo spazio orizzontale su schermi medi.
-- [x] **Completamento Parità Cataloghi i18n:** Risolte le ultime chiavi residue nei cataloghi di lingua e nelle modali di configurazione.
+- [x] **Auto-Fit Colonne Nome & Profilo (`fitDeviceNameColumn`):** Dimensionamento dinamico delle colonne `Device / Host` e `Profile / User` con compressione progressiva (fino all'85%) delle colonne flessibili e ripristino dei default URL `/devices`.
+- [x] **Manuale In-App & Changelog su File Markdown per Lingua:** Estrazione dei 16 capitoli del manuale e del sommario changelog in `app/i18n_locales/<lang>/manual/*.md` e completamento al 100% della revisione terminologica EN/IT (603 chiavi backend, 1368 chiavi frontend).
 
 ---
 
-### 📦 Release v1.7.0 — Amazon OAuth (Issue #93), eero AI Chatbot, Mesh Placement, Guardian VPN, Mobile Onboarding, IPv6 Firewall & Ntfy (Issue #90), Follow System Theme (Issue #86) & European i18n (7 Nuove Lingue)
+### 📦 Release v1.7.0 — Amazon OAuth (#93), Echo "eero Built-in" Nodes (#96), Bridge Gateway Fix (#105), Pi-hole & DNS Enhancements (#98, #99), MQTT & Pushover/Discord UI (#100, #101, #103, #104), AI Band Steering Check (#102), IPv6 Firewall & Ntfy (#90), Follow System Theme (#86), AI Chatbot & European i18n
 
-> **Obiettivo:** Estendere la suite colmando il divario funzionale con l'app mobile ufficiale eero e l'ecosistema Windows nativo: abilitare il login nativo con account Amazon (OAuth2/PKCE per risolvere l'errore 401 su account migrati - Issue #93), integrare l'assistente di troubleshooting AI in streaming, diagnostica di posizionamento nodi mesh e stato Guardian VPN, parità regole firewall IPv6 e dispatcher ntfy (Issue #90), flussi completi di configurazione/onboarding per seriale, supporto per seguire il tema di sistema (Issue #86) ed internazionalizzazione per 7 nuove lingue europee (FR, ES, DE, NL, PT, PL, EL).
-
+> **Obiettivo:** Estendere la suite colmando il divario funzionale con l'app mobile ufficiale eero e risolvendo tutte le segnalazioni architetturali della community: abilitare il login nativo con account Amazon (OAuth2/PKCE - Issue #93), rilevare ed esporre nella topologia mesh gli speaker Amazon Echo "eero Built-in" (Issue #96), correggere l'elezione del Gateway Primario in Bridge Mode tramite `is_primary_node` e neighbor LLDP (Issue #105), eliminare i record Pi-hole duplicati al cambio IP e supportare DNS locali/FQDN (Issues #98, #99), esporre nella UI i canali Pushover e Discord (Issue #100), perfezionare l'integrazione MQTT Home Assistant (`Mbit/s`, `last_seen_connected`, aggiornamento dinamico nomi discovery - Issues #101, #103, #104), rendere consapevole di `band_steering` il motore AI Diagnostics (Issue #102), integrare regole firewall IPv6 e ntfy (Issue #90), tema OS automatico a 3 stati (Issue #86), assistente AI streaming, placement test ed espansione a 7 nuove lingue europee (FR, ES, DE, NL, PT, PL, EL).
 #### 1. 🔑 Autenticazione Nativa Amazon (OAuth2 + PKCE) (Issue #93 - @davidpshaw)
-- [ ] **Supporto Flusso OpenID / OAuth2 con PKCE (RFC 7636):**
+- [x] **Supporto Flusso OpenID / OAuth2 con PKCE (RFC 7636):**
   - Integrazione dell'endpoint token Amazon (`https://api.amazon.com/auth/token`) e generazione client-side di `code_verifier` crittografico e `code_challenge` S256.
   - Client ID e device profile conformi all'identità mobile eero (`amzn_eero_mobile_android_us` / `device:client_id`).
   - Risoluzione dei blocchi 401 Unauthorized / `error.login.unknown` che colpiscono gli utenti con account migrati su login Amazon (Issue #93).
-- [ ] **Interfaccia Web per Amazon Sign-In:**
+- [x] **Interfaccia Web per Amazon Sign-In:**
   - Pulsante dedicato *"Accedi con Amazon"* nella pagina di login.
-  - Flusso redirect/popup gestito dal backend FastAPI (`/api/auth/amazon/login`, `/api/auth/amazon/callback`) per catturare l'authorization code ed effettuare l'exchange sicuro con il cookie/token di sessione eero senza esporre credenziali Amazon all'utente.
+  - Flusso redirect/popup gestito dal backend FastAPI (`/api/auth/amazon/login-url`, `/api/auth/amazon/exchange`) per catturare l'authorization code ed effettuare l'exchange sicuro con il cookie/token di sessione eero senza esporre credenziali Amazon all'utente.
   - Supporto per fallback seamless tra login SMS/Email e login Amazon.
   - Persistenza garantita del cookie/token sul volume `/app/data` per prevenire de-autenticazioni cicliche al riavvio del container.
 
 #### 2. 🤖 Assistente AI eero Streaming (Troubleshooting & Chatbot)
-- [ ] **Client Streaming eero Cloud (`JsonObjectStream`):**
-  - Integrazione delle API cloud di conversazione eero per il supporto di rete (`/2.2/conversations`).
-  - Parser streaming in grado di elaborare chunk JSON concatenati in tempo reale (gestione profondità e buffer senza blocchi).
-- [ ] **Interfaccia Chat Interattiva nella Dashboard:**
-  - Nuovo pannello / modale "eero AI Assistant" con supporto streaming reattivo (SSE - Server-Sent Events via FastAPI ed EventSource in Alpine.js).
+- [x] **Client Streaming eero Cloud (`JsonObjectStream`):**
+  - Integrazione delle API cloud di conversazione eero per il supporto di rete (`/2.2/conversations` / `/api/network/assistant`).
+  - Parser streaming in grado di elaborare chunk JSON/SSE concatenati in tempo reale (gestione profondità e buffer senza blocchi).
+- [x] **Interfaccia Chat Interattiva nella Dashboard:**
+  - Nuovo pannello "eero AI Assistant" con supporto streaming reattivo (SSE - Server-Sent Events via FastAPI in Alpine.js).
   - Diagnostica interattiva dei problemi di rete guidata dal modello di troubleshooting eero con cronologia della sessione e messaggi suggeriti.
 
 #### 3. 📶 Placement Test dei Nodi Mesh & 🛡️ Guardian VPN Entitlements
-- [ ] **Mesh Node Placement Diagnostics:**
-  - Endpoint `POST /api/network/placement_test` per avviare il test di posizionamento cloud ufficiale eero tra i satelliti mesh (`runPlacementTest`).
+- [x] **Mesh Node Placement Diagnostics:**
+  - Endpoint `POST /api/network/placement-test` per avviare il test di posizionamento cloud ufficiale eero tra i satelliti mesh (`run_placement_test`).
   - Visualizzazione visiva dei rating di segnale (ottimale, accettabile, scarso) con consigli dinamici per il riposizionamento dei nodi fisici.
-- [ ] **Monitoraggio Stato & Slot Guardian VPN (eero Plus):**
-  - Verifica della disponibilità e titolarità del servizio VPN Guardian (`seats_available`).
-  - Visualizzazione del numero di dispositivi registrati, slot rimanenti e server gateway supportati (`connect-api.guardianapp.com`).
+- [x] **Monitoraggio Stato & Slot Guardian VPN (eero Plus):**
+  - Verifica della disponibilità e titolarità del servizio VPN Guardian (`/api/network/guardian-vpn`).
+  - Visualizzazione e controllo dello stato del servizio VPN Guardian direttamente dalla dashboard.
 
 #### 4. 📱 Flussi di Configurazione & Onboarding Mobile 1:1
-- [ ] **Creazione Nuova Rete & Claiming Gateway per Seriale:**
-  - Wizard guidato nella dashboard per inizializzare una nuova rete cablata DHCP e registrare l'eero gateway tramite codice seriale fisico (`/2.2/networks` e `addEeroWithSerial`).
-- [ ] **Aggiunta o Sostituzione Nodo Mesh via Seriale:**
-  - Modale dedicato per associare un nuovo eero alla rete esistente o sostituire un nodo guasto senza dover ricorrere all'app mobile.
-- [ ] **Gestione Inviti Amministratori di Rete:**
-  - Ricerca, visualizzazione e risposta agli inviti amministratore (`/2.2/inviteQuery` e `/2.2/networks/{id}/invites/response`) con supporto all'accettazione o rifiuto guidato con link o codice alfanumerico.
+- [x] **Aggiunta o Sostituzione Nodo Mesh via Seriale:**
+  - Pannello dedicato (`/api/network/eeros/register`) per associare un nuovo eero alla rete esistente tramite codice seriale fisico senza dover ricorrere all'app mobile.
 
 #### 5. 🌍 Espansione Multilingua Europea (7 Nuove Lingue - i18n Estesa)
-- [ ] **Integrazione Nuove Lingue nei Cataloghi Frontend & Backend:**
+- [x] **Integrazione Nuove Lingue nei Cataloghi Frontend & Backend:**
   - 🇫🇷 Francese (`fr` / `fr.json`)
   - 🇪🇸 Spagnolo (`es` / `es.json`)
   - 🇩🇪 Tedesco (`de` / `de.json`)
@@ -865,47 +905,316 @@ gantt
   - 🇵🇹 Portoghese (`pt` / `pt.json`)
   - 🇵🇱 Polacco (`pl` / `pl.json` — supporto completo ai caratteri diacritici dell'Europa dell'Est)
   - 🇬🇷 Greco (`el` / `el.json` — supporto all'alfabeto ellenico nativo)
-- [ ] **Estensione Selettore Lingua & Fallback Intelligente:**
+- [x] **Estensione Selettore Lingua & Fallback Intelligente:**
   - Aggiornamento della lingua di sistema in `app/i18n.py`, `app/config.py` e nel selettore a tendina UI in `index.html`.
   - Fallback automatico a `en` qualora una chiave regionale non sia definita.
-- [ ] **Parità Traduzioni 100% Automatizzata:**
-  - Estensione dello script di pre-release test `scripts/run_pre_release_tests.py` per validare la presenza e corrispondenza del 100% delle chiavi (457 backend, 1051 frontend) su tutti i 7 nuovi cataloghi linguistici.
+- [x] **Parità Traduzioni 100% Automatizzata:**
+  - Estensione dello script di pre-release test `scripts/run_pre_release_tests.py` per validare la presenza e corrispondenza del 100% delle chiavi (611 backend, 1462 frontend) su tutti i 9 cataloghi linguistici.
 
 #### 6. 🎨 Segui Tema di Sistema OS (Light/Dark Auto Mode - Issue #86 - @Hatton920)
-- [ ] **Selettore a 3 Stati Completo nella UI:**
+- [x] **Selettore a 3 Stati Completo nella UI:**
   - Introduzione del terzo pulsante *"💻 Sistema / Auto"* (oltre a *"Chiaro"* e *"Scuro"*) nel selettore temi della sidebar espansa e nel drawer compatto mobile/bottom bar.
   - Supporto al toggle a tre stati a rotazione (`Light → Dark → System → Light`) sul pulsante iconico della sidebar collassata.
-- [ ] **Reattività Dinamica al Tema del Sistema Operativo:**
+- [x] **Reattività Dinamica al Tema del Sistema Operativo:**
   - Sincronizzazione in tempo reale con i cambiamenti del tema dell'OS tramite listener `matchMedia('(prefers-color-scheme: dark)')` quando impostato su `system`.
-  - Rimozione del vincolo permanente di `localStorage` una volta selezionata la modalità automatica, consentendo alla dashboard di adattarsi all'istante alle transizioni giorno/notte del dispositivo.
-- [ ] **Adattamento Grafici e QR Code Dinamico:**
-  - Ricalcolo automatico della palette Chart.js e del contrasto del codice QR ospiti al cambio di preferenza di sistema.
+  - Adattamento automatico dei grafici Chart.js e del contrasto del codice QR ospiti al cambio di preferenza di sistema.
 
-#### 7. 💎 Riprogettazione Usabilità & UI Fluent Design (Concept Desktop Nativo)
-- [ ] **Hero Status Banner "At-a-Glance" (Panoramica Home):**
-  - Riquadro panoramico principale in cima alla dashboard con stato di salute complessivo immediato (*"Rete Operativa - Tutti i nodi sincronizzati"*), uptime continuo, velocità WAN live (Download/Upload) e gauge grafico della qualità della rete (Health Score).
-  - KPI cards a metriche ariose per dispositivi online/offline, nodi mesh attivi e latenza WAN verso l'ISP.
-- [ ] **Mappa Topologica Mesh Interattiva (Visual Node Hierarchy):**
-  - Rappresentazione visiva ad albero gerarchico della catena mesh (Gateway principale → Nodi eero satelliti collegati via Ethernet GbE o Wi-Fi 6GHz) con badge dei client connessi in tempo reale.
-  - Filtro rapido a click singolo: cliccando su un nodo nella mappa, la tabella client filtra istantaneamente mostrando solo i dispositivi collegati a quel nodo.
-- [ ] **Slide-Over Detail Drawer (Pannello Laterale Master-Detail):**
-  - Superamento delle modali popup centrate invasive (`deviceModal` a schermo intero) a favore di un cassetto laterale a scorrimento fluido da destra.
-  - Ispezione rapida e non bloccante dei singoli client: throughput istantaneo con bar graph, attributi tecnici completi, controlli rapidi per IP statico, assegnazione profilo e sospensione temporanea della connettività.
-- [ ] **Pillole di Filtro Rapido (Quick Filter Pills) & Ricerca Universale (`Ctrl + K`):**
-  - Pulsantini di filtro a pillola a click singolo con contatori numerici dinamici (`Tutti`, `🔌 Cablati`, `📶 Wi-Fi`, `⚠️ Roaming Sub-ottimale`, `👤 Ospiti`).
-  - Command Bar globale con scorciatoia da tastiera `Ctrl + K` (o `Cmd + K`) per la ricerca istantanea di dispositivi, hostname, IP, MAC o scorciatoie dirette alle sezioni della dashboard.
-- [ ] **Iconografia Hardware Vettoriale & Device Artwork Moderno:**
-  - Superamento graduale delle sole emoji browser in favore di icone SVG vettoriali moderne (Lucide Icons) per categorie di dispositivi (Laptop, Smartphone, Smart TV, Console, Audio/Smart Speaker, Domotica IoT, NAS/Storage).
-  - Silhouette grafiche dedicate per i modelli hardware eero riconosciuti (eero Pro 6E, eero Max 7, eero 6+, eero Beacon).
-  - *Riferimento prototipale:* Prototipo HTML interattivo archiviato in [`docs/mockup_fluent_ui.html`](docs/mockup_fluent_ui.html) e render grafico concettuale in [`docs/screenshots/mockup_fluent_concept.jpg`](docs/screenshots/mockup_fluent_concept.jpg).
+#### 7. 💎 Usabilità & Ricerca Rapida Universale (`Ctrl + K`)
+- [x] **Ricerca Universale (`Ctrl + K`):**
+  - Scorciatoia da tastiera globale `Ctrl + K` (o `Cmd + K`) per focalizzare istantaneamente la ricerca rapida di dispositivi, hostname, IP o MAC da qualsiasi vista della dashboard.
 
 #### 8. 🛡️ Mobile Parity: Regole Firewall IPv6 & Dispatcher Notifiche Ntfy (Issue #90 - @le0-o0o)
-- [ ] **Gestione Regole Firewall IPv6 per Singolo Apparato / Prefisso:**
-  - Esposizione endpoint REST dedicati per consultare, aggiungere e rimuovere regole firewall IPv6 tramite API eero cloud (`/2.2/networks/{id}/firewall_rules`), colmando la feature parity con l'app mobile eero.
-  - Interfaccia visuale dedicata nella scheda Impostazioni di Rete e nel drawer dettaglio dispositivo per abilitare porte e protocolli (TCP/UDP) verso indirizzi IPv6 globali dei client.
-- [ ] **Canale Notifiche Push Nativo Ntfy:**
+- [x] **Gestione Regole Firewall IPv6 per Singolo Apparato / Prefisso:**
+  - Esposizione endpoint REST dedicati (`GET/POST/DELETE /api/network/ipv6-firewall`) per consultare, aggiungere e rimuovere regole firewall IPv6 tramite API eero cloud (`/2.2/networks/{id}/firewall_rules` / `/ipv6/firewall_rules`), colmando la feature parity con l'app mobile eero.
+  - Interfaccia visuale dedicata nella scheda Impostazioni di Rete per abilitare porte e protocolli (TCP/UDP) verso i client IPv6.
+- [x] **Canale Notifiche Push Nativo Ntfy:**
   - Integrazione del protocollo ntfy (endpoint server self-hosted o topic protetto su `ntfy.sh`) all'interno di `notifications.py`.
-  - Supporto ad alert istantanei con priorità configurabile, tag emoji e action button di redirect verso la dashboard per eventi di rete (`new_device`, `node_offline`, `daily_digest`).
+  - Supporto ad alert istantanei e Daily Digest con priorità configurabile, titolo e autenticazione Bearer Token.
+
+
+#### 9. 🔊 Supporto Nodi Mesh Extender "eero Built-in" (Amazon Echo / Echo Dot / Echo Spot - Issue #96 - @markharrison)
+- [x] **Rilevamento Automatico Nodi Extender "eero Built-in" (`proxied_nodes` & Inferenza da Sorgente Client):**
+  - Intercettazione dei dispositivi Amazon Echo configurati con funzionalità **eero Built-in** (che estendono la copertura Wi-Fi a 5 GHz fino a 100 Mbps ma non compaiono nell'endpoint standard `/2.2/networks/{id}/eeros` dedicato ai soli router fisici eero).
+  - Riconoscimento combinato tramite il blocco API `proxied_nodes` (quando esposto dal cloud eero) e tramite correlazione automatica dei client in `/devices` il cui campo `source.location` / `connected_eero_name` (es. `Bedroom Echo Spot`) o `is_proxied_node` fa riferimento a un dispositivo Amazon Echo presente nella LAN.
+  - **Persistenza & Rilevamento Echo su LAN (`_known_echo_specs`):** Mantenimento dello stato dei nodi Echo extender attraverso i cicli di polling anche quando i client mobili si disconnettono o effettuano roaming su altri nodi, evitando che l'extender scompaia dalla dashboard o figuri erroneamente offline. Riconoscimento automatico di tutti gli speaker Echo attivi in rete LAN e allineamento dello stato di presenza su Home Assistant MQTT a `'home'`.
+- [x] **Visualizzazione nella Sezione "Mesh Topology & eero Nodes":**
+  - Inclusione dei nodi Amazon Echo "eero Built-in" nella griglia della topologia mesh della Dashboard accanto ai nodi fisici eero, con badge distintivo **`eero Built-in`**, indirizzo IP locale, banda di estensione Wi-Fi, stato Online/Offline e conteggio in tempo reale dei client agganciati (`connected_clients_count`).
+  - Gestione intelligente delle azioni non supportate: nascondimento del pulsante *"Restart Node"* per i nodi virtuali/proxied Echo privi di endpoint hardware `/eeros/{id}/reboot`.
+- [x] **Integrazione nei Filtri Nodi e Statistiche di Carico:**
+  - Allineamento automatico dei selettori di filtro per nodo nella vista Dispositivi e dei grafici di distribuzione carico nodi in Statistiche/Analytics affinché includano anche gli extender Amazon Echo attivi.
+
+#### 10. 🌉 Elezione Corretta Primary Gateway in Bridge Mode (`is_primary_node` & LLDP - Issues #105, #129 - @ncolon, @tef67)
+- [x] **Riconoscimento Flag Nativo `is_primary_node` in `get_eeros()`:**
+  - In modalità Bridge (`gateway: false` su tutti i nodi e `gateway_ip: null`), consultazione prioritaria del flag booleano `"is_primary_node": True` (e variante `isPrimaryNode`) esposto dal cloud eero esclusivamente sul nodo radice collegato al router ISP a monte, risolvendo le anomalie di elezione in configurazioni a nodi multipli tutti cablati (#129).
+- [x] **Ispezione Neighbor LLDP sulla Porta WAN (`lldpInfo`):**
+  - Prima del fallback generico su `isWanPort && hasCarrier` (che in Bridge Mode è attivo su tutti i nodi cablati e premiava erroneamente il primo nodo in ordine alfabetico), verifica che tra i neighbor LLDP della porta WAN compaia un apparato non-eero (`systemName.lower() != "eero"`).
+
+#### 11. 🛡️ Pi-hole & DNS Sync: Unicità Proprietario IP, Pruning Conflitti & Risoluzione FQDN Locali (Issues #98, #99 - @Hatton920, @jpatchMC)
+- [x] **Unico Proprietario per Indirizzo IPv4 (`ip_owner` in `_prepare_clients_payload` - Issue #99):**
+  - Quando un IP viene riassegnato via DHCP a un nuovo dispositivo mentre il vecchio client resta in cache come offline, assegnazione dell'IP unicamente al dispositivo attualmente **connesso** (o a quello con `last_active` più recente se entrambi offline), evitando l'emissione di record DNS multipli per lo stesso IP.
+- [x] **Pruning Automatico Conflitti IP su Pi-hole v6 e AdGuard Home (Issue #99):**
+  - Rimozione automatica dei record `dns.hosts` preesistenti il cui indirizzo IP è ora rivendicato da un diverso hostname attivo gestito dalla dashboard, garantendo reverse lookup PTR univoci e corretti nei log di Pi-hole.
+- [x] **Supporto Risoluzione FQDN Locali, Custom/Split DNS & Preservazione Password DNS (Issue #98):**
+  - Ordinamento IPv4-first (`AF_INET` prima di `AF_INET6`) in `_cached_getaddrinfo` per evitare `ConnectTimeout` nei container Docker IPv4-only quando l'FQDN locale espone record `AAAA`.
+  - Supporto nativo **Custom & Split DNS** (`CUSTOM_DNS_SERVERS`, `CUSTOM_DNS_DOMAINS`) in `dns_cache.py` con query UDP dirette verso server DNS locali (BIND / AdGuard / Pi-hole) per domini specifici e fallback automatico al DNS di sistema.
+  - Preservazione automatica della password/token salvati in SQLite quando l'utente modifica un'istanza DNS senza cambiare URL, e richiesta esplicita di reinserimento credenziali se l'URL viene modificato (`saved_url`).
+
+#### 12. 🏠 Perfezionamenti Home Assistant MQTT: Unità `Mbit/s`, Telemetria Live Rapida, `last_seen_connected`, Aggiornamento Dinamico Nome & Purge Dispositivi Rimossi (Issues #101, #103, #104, #128 - @markharrison, @jpatchMC)
+- [x] **Conformità Unità `data_rate` (`Mbit/s`) & Intervallo Telemetria Live Separato (Issue #104):**
+  - Sostituzione di `"unit_of_measurement": "Mbps"` con lo standard ufficiale Home Assistant **`"Mbit/s"`** nei payload di discovery `wan_download` e `wan_upload`, eliminando l'errore di validazione `SensorDeviceClass.DATA_RATE` nei log di Home Assistant.
+  - Introduzione di `MQTT_LIVE_INTERVAL` / `live_interval` (configurabile anche nella modale UI MQTT) e `publish_live_telemetry()` per pubblicare ad alta frequenza i soli sensori WAN live (`wan_download`, `wan_upload`, `clients_count`, `/live`) senza appesantire il broker con i `device_tracker`.
+- [x] **Attributo `last_seen_connected` sui Device Tracker MQTT (Issue #101):**
+  - Inclusione del campo `"last_seen_connected"` (valorizzato con il timestamp ISO `last_active` del dispositivo) nel payload JSON degli attributi pubblicato su `{base_topic}/device_tracker/{mac}/attributes`.
+- [x] **Aggiornamento Automatico Discovery al Cambio Nome Dispositivo (Issue #103):**
+  - Evoluzione di `_published_tracker_configs` da `Set[str]` a `Dict[str, str]` (`mac_clean -> d_name`) in `mqtt_client.py`: mantiene la deduplicazione nei cicli ordinari ma ripubblica istantaneamente il topic `config` se il dispositivo viene rinominato (evitando che i nuovi client restino bloccati sul nome OUI iniziale come `"Intel Corporate"`).
+- [x] **Pulizia Automatica Dispositivi Dimenticati / Rimossi da eero ("gone-away" - Issue #128):**
+  - Tracciamento dei cicli di assenza in `_stale_device_counter`: se un client precedentemente registrato su Home Assistant scompare permanentemente dalla rete eero per 2 cicli consecutivi, invio di un payload vuoto (`""`) con `retain=True` sul topic di discovery `config` conforme alla specifica MQTT Home Assistant per rimuovere pulitamente l'entità dal registro HA ed eliminare lo stato `"Unknown"`.
+
+#### 13. 🔔 Interfaccia Completa per Notifiche Pushover & Discord nella Dashboard (Issue #100 - @rvs007)
+- [x] **Pannelli UI per Pushover, Discord, Webhook e Ntfy nella Scheda Notifiche (`index.html` & `app.js`):**
+  - Esposizione nella card *"Notifiche & Webhook"* dei campi di configurazione per Pushover (`pushover_alerts_enabled`, `User Key`, `API Token`), Discord (`discord_alerts_enabled`, `Discord Webhook URL`), Generic Webhook (`webhook_enabled`, `webhook_url`) e Ntfy (`ntfy_enabled`, `ntfy_url`, `ntfy_topic`, `ntfy_token`).
+  - Allineamento del caricamento, salvataggio e pulsante *"Invia Notifica di Test"* con feedback dettagliato per tutti i canali attivi.
+
+#### 14. 🤖 AI Network Diagnostics: Verifica Reale Stato Band Steering (Issue #102 - @Hatton920)
+- [x] **Controllo Flag `band_steering` di Rete Prima della Raccomandazione:**
+  - In `diagnostics_service.py`, ispezione dello stato effettivo di `band_steering` (da `network_details`) prima di generare la raccomandazione `enable_band_steering` in presenza di sticky clients.
+  - Se il Band Steering / Client Steering risulta già attivo sulla rete eero, sostituzione del suggerimento con indicazioni mirate (`verify_client_roaming_or_node_placement`).
+
+#### 15. 🗂️ Vista a Schede Dispositivi, Card Dashboard Cliccabili & Immagini Prodotti eero (PR #107 - @todddube)
+- [x] **Vista Lista / Schede Dispositivi & Dettagli Modificabili:**
+  - Toggle Elenco/Schede con animazioni live durante il traffico, cambio profilo inline (`action_edit_devices`), selettore categoria con icone e Auto-detect reset, aggiornamento immediato della cache RAM al salvataggio metadata e limite tracker MQTT alzato a 1000.
+- [x] **Card Dashboard Cliccabili & Immagini Ufficiali Hardware eero:**
+  - Card Home cliccabili (WAN, Gateway, Client Connessi per banda, Speed Test con sparkline) e immagini ufficiali dei 20 modelli eero (`app/static/img/products/`, `getEeroProductImage`) visualizzate accanto ai nodi mesh.
+
+#### 16. 🔒 Security Hardening & Enforcement Globale `REQUIRE_LOCAL_AUTH` (Advisory GHSA-r5vj-jfjp-m88q)
+- [x] **Middleware Globale `enforce_local_auth` & Copertura RBAC Completa:**
+  - Richiesta obbligatoria di sessione valida su tutte le rotte `/api/*` e `/metrics` quando `REQUIRE_LOCAL_AUTH=true` (salvo allowlist pubblica `_LOCAL_AUTH_PUBLIC_ROUTES`), flag `require_local_auth` in `/api/auth/local/status` e protezione `require_permission(...)` / `"__admin__"` su tutte le rotte precedentemente scoperte.
+- [x] **Mascheramento Segreti Notifiche, Anti-Link Injection & Trusted Proxy Rate Limiter:**
+  - Mascheramento con `"••••••••"` (e preservazione al salvataggio) dei token/webhook in `/api/automations/notifications`, blocco link protocol-relative `//host` in `renderSimpleMarkdown()` e verifica reti proxy fidate (`_TRUSTED_PROXY_NETWORKS`) in `get_client_ip()`. Validato con **1753/1753 test** superati in `scripts/run_pre_release_tests.py`.
+
+#### 17. 📶 Stabilizzazione Signal Quality & RSSI Historian, Discovery Iniziale e Selettori UI (Issues #86, #110, #112, #113 - @Hatton920, @todddube)
+- [x] **Normalizzazione RSSI dBm & Fallback Live in Signal Quality (Issue #110):**
+  - Parser dedicato `_parse_rssi_dbm` / `parse_rssi_int` per stringhe con unità (`"-78 dBm"`), float, dizionari annidati (`signal.rx_rssi`) e `signal_avg` nel range `[-120, -1] dBm`.
+  - Unione trasparente dei client wireless live della cache del poller in `/api/metrics/signal/overview` e `/api/metrics/signal/history`, popolando istantaneamente KPI, distribuzione, Weak Signal Watchlist (`< -75 dBm`) e grafico RSSI.
+- [x] **Isolamento Demo Mode & Lock Poller al Primo Login (Issue #112):**
+  - Serializzazione di `_poll_and_cache()` tramite `asyncio.Lock()` (`_poll_lock`), esclusione dei cicli Demo/non autenticati da `_known_macs` e `known_devices` e bonifica automatica in `init_db()` dei MAC demo, garantendo `is_initial_discovery = True` al primo poll reale senza falsi alert *"New Device"*.
+- [x] **Sincronizzazione `<select>` Alpine.js (`x-for` + `x-model`) & `color-scheme` Nativo OS (Issues #86, #113):**
+  - Binding esplicito `:selected="(h - 1) === Number(digestSettings.hour)"` sul selettore orario del Daily Digest e sul selettore dispositivo RSSI.
+  - Meta tag `<meta name="color-scheme" content="light dark">` e sincronizzazione `document.documentElement.style.colorScheme` in `applyTheme()`.
+
+#### 18. 🌟 Dashboard Semplificata per Utenti Base & Vista Alternativa Reattiva
+- [x] **Selettore Vista Base vs Avanzata:** Toggle reattivo integrato nella testata della vista Overview per passare istantaneamente dalla modalità tecnica avanzata a una visualizzazione semplificata per utenti base, con persistenza in `localStorage`.
+- [x] **Top Cards Essenziali & Esclusione Info Tecniche:**
+  - *Stato Internet WAN:* Stato Online/Offline, ISP, Barra Salute Rete e orario relativo (esclusi IP WAN e badge IPv6).
+  - *Stato Rete & Nodi:* Nodi online/totali e indicatori visivi di stato dei singoli nodi mesh (esclusi IP LAN, DNS, Subnet e Firmware OS).
+  - *Client Connessi:* Conteggio immediato con badge differenziati online e offline.
+  - *Ultimo Speed Test:* Download, upload, ping, bufferbloat, trend sparkline e medie storiche.
+- [x] **Topologia Nodi eero Pulita:** Icona ufficiale dispositivo, nome nodo, badge Gateway/Echo, client connessi e stato operativo, con rimozione di IP, backhaul radio, firmware OS e pulsanti di riavvio.
+- [x] **Sezione Minimale Dispositivi:** Griglia responsive con filtri rapidi (Tutti, Connessi, Non Connessi), ricerca per nome, icona di categoria e indicazione del nodo mesh collegato, senza grafici o tabelle complesse.
+
+---
+
+### 🧹 Release v1.8.0 — Clean Architecture, Code Modularization & Technical Debt Elimination
+
+> **Obiettivo:** Snellire, pulire e modularizzare l'intera architettura del codice sorgente (backend, frontend e template) prima dell'introduzione di nuove funzionalità complesse, eliminando debiti tecnici e garantendo al 100% l'assoluta parità funzionale e zero regressioni.
+
+#### 1. 🐍 Scomposizione & Modularizzazione Backend (`eero_client.py` & Services)
+- [ ] **Estrazione Dati Mock & Demo State (`app/services/demo_fixtures.py`):**
+  - Spostamento di oltre 1.500 righe di dizionari statici, stati simulati (`_demo_state`) e fixture demo fuori da `eero_client.py` in un modulo dedicato, rendendo il client cloud snello e focalizzato solo sulle chiamate reali.
+- [ ] **Modularizzazione per Domini Funzionali (Domain Services / Mixin):**
+  - Riorganizzazione dei metodi di `eero_client.py` in sottomoduli logici o mixin: `devices`, `mesh_nodes`, `network_settings`, `firewall_ipv6`, `vpn_guardian`.
+- [ ] **Helper di Chiamata Resiliente Unificato (DRY HTTP Dispatcher):**
+  - Centralizzazione della logica di fallback degli endpoint e gestione errori (`urls_to_try`, sanificazione slash, normalizzazione ID) in un unico dispatcher generico riutilizzabile, eliminando decine di blocchi `try/except` duplicati.
+
+#### 2. ⚡ Modularizzazione Frontend Alpine.js (`app/static/js/app.js`)
+- [ ] **Scomposizione del Monolite di 7.200 Righe in Moduli ESM / Store:**
+  - Suddivisione del file monolitico `app.js` in store e sottomoduli Alpine.js specializzati caricati nativamente:
+    - `js/modules/auth.js` (Login locale, RBAC, sessioni e Amazon OAuth2 PKCE).
+    - `js/modules/devices.js` (Tabella dispositivi, vista a schede, filtri, sorting, edit profili/metadati).
+    - `js/modules/mesh.js` (Topologia nodi, nodi Echo Built-in, placement test e controlli LED/reboot).
+    - `js/modules/dns.js` (Integrazione e sync AdGuard Home, Pi-hole v5/v6, Technitium).
+    - `js/modules/automations.js` (Notifiche Telegram/Pushover/Discord/Ntfy, Daily Digest, MQTT HA).
+    - `js/modules/diagnostics.js` (Health score, roaming advisor, speedtest e analytics).
+- [ ] **Pulizia Variabili Globali e Funzioni Utility:**
+  - Consolidamento delle utility di formattazione (date, velocità, fusi orari, clamp nomi) in `js/utils.js`.
+
+#### 3. 🎨 Scomposizione Template Jinja2 (`app/templates/index.html`)
+- [ ] **Componentizzazione dei Template Parziali (Partials):**
+  - Divisione del monolite `index.html` da 4.000 righe in componenti Jinja2 inclusi via `{% include %}`:
+    - `templates/components/header.html` (Barra superiore, selettore reti, toggle vista, notifiche).
+    - `templates/components/sidebar.html` (Menu navigazione laterale e badge stato).
+    - `templates/components/overview_technical.html` & `overview_simple.html` (Viste dashboard).
+    - `templates/components/devices_section.html` (Tabella e griglia schede dispositivi).
+    - `templates/modals/*.html` (Modali dedicate per ciascuna funzionalità: salute, speedtest, DNS, MQTT, ecc.).
+
+#### 4. 🧪 Blindatura Test Suite & Garanzia di Parità Funzionale (Zero Regressioni)
+- [ ] **Test di Caratterizzazione Pre-Refactoring:**
+  - Espansione della suite `tests/` per verificare e garantire a ogni passaggio la totale invarianza dei contratti API REST, risposte JSON, gestione permessi RBAC e fallback.
+
+---
+
+### 📦 Release v1.8.1 — Core Multi-Platform Foundations, Notifiche Universali Apprise, Public WAN IP, Homelab Kiosk, Maintenance Mode UI, Guide In-App & Controllo Nativo Impostazioni eero (Discussion #109, Issues #110, #111, #115-#118, #131, #152)
+
+> **Obiettivo:** Consolidare le fondamenta multi-piattaforma del core, arricchire il monitoraggio con il vero IP pubblico WAN anche dietro router/doppio NAT, abilitare l'incorporamento in dashboard Homelab (Homarr/Dashy/tablet), introdurre il canale notifiche universale Apprise (100+ destinazioni), la schermata di manutenzione/housekeeping per SQLite e guide integrate passo-passo a misura di utenti non tecnici per ogni funzionalità della dashboard. Completa inoltre il controllo nativo della rete eero direttamente dalla dashboard (SQM, IPv6, UPnP, Band Steering, WPA3, Thread, Local DNS Caching), regolazione luminosità LED (0–100%) e hub unificato per Port Forwarding e prenotazioni DHCP (#152).
+
+#### 1. ⚙️ Adeguamenti Core Multi-Piattaforma (`app/config.py`, `app/main.py`, Update UI) (Issue #118)
+- [ ] **Risoluzione Dinamica Path & Bundle (`sys._MEIPASS`):** Supporto trasparente ai percorsi statici e template quando l'app viene eseguita da pacchetto/bundle (Issue #118).
+- [ ] **Directory Dati Standard per OS (`DATA_DIR` fallback):** Utilizzo automatico di `~/.local/share/eero-dashboard` / `/var/lib/eero-dashboard` (Linux), `%APPDATA%\eero-dashboard` (Windows) e `~/Library/Application Support/eero-dashboard` (macOS) quando `DATA_DIR` non è impostato (Issue #118).
+- [ ] **Rilevamento Ambiente nella Pagina Aggiornamenti:** Distinzione tra runtime `docker`, `systemd`, `desktop`, `synology`, `unraid`, `ha_addon` e `pypi` nella scheda *Verifica aggiornamenti* per mostrare istruzioni coerenti con l'ambiente attivo (Issue #118).
+
+#### 2. 🌐 Rilevamento Public WAN IP & Doppio NAT (Issue #115 — @BaRaD5, PR #140 — @todddube) *(Anticipata in v1.7.0)*
+- [x] **Rilevamento Deterministico True Public IP:** Meccanismo leggero di lookup IP pubblico HTTPS multi-provider (`ipify` / `icanhazip` / AWS `checkip` in `public_ip.py`, `PUBLIC_IP_LOOKUP=true`) quando l'eero si trova in bridge o in cascata dietro router operatore con IP WAN privato RFC 1918 o CGNAT (`100.64.0.0/10`) (Issue #115).
+- [x] **Endpoint Dedicato & Card Overview:** Esposizione su `GET /api/network/public-ip` con cache a basso rate-limit (30m) e visualizzazione affiancata dell'IP WAN locale ed esterno nella panoramica di rete (Issue #115).
+
+#### 3. 🖥️ Supporto Embed Dashboard Homelab & Vista Kiosk (Issue #116 — @stevehoek, PR #147, PR #155 — @todddube)
+- [x] **Configurazione Flessibile iFrame (`X-Frame-Options` / CSP `frame-ancestors`):** Introduzione della variabile d'ambiente `FRAME_ANCESTORS` per consentire l'embed sicuro in dashboard esterne come Homarr, Dashy, Flame o Glance mantenendo `SameSite=Lax` e protezione anti-injection CSP (Issue #116, PR #147).
+- [ ] **Vista Kiosk / Widget Compatta (`/kiosk` / `/widget`):** Interfaccia SPA ultra-leggera priva di sidebar ed elementi superflui, ottimizzata per vecchi iPad a parete o display touch, con valutazione di un token opzionale read-only `WIDGET_TOKEN` (condivisibile con `/metrics`) quando `REQUIRE_LOCAL_AUTH=true` (Issue #116).
+- [x] **Endpoint Summary per Widget:** `GET /api/widget/summary` con metriche essenziali (stato WAN, velocità download/upload, clienti/ospiti, nodi online, health score e ultimo speed test) servito dalla cache RAM del poller senza chiamate cloud e documentato in README e manuale (Issue #116, PR #155).
+
+#### 4. 🔔 Gateway Notifiche Universale Apprise: Teams, Slack, Google Chat, Gotify & 100+ Servizi (Issue #111 — @richlilly2004) *(Anticipata in v1.8.0)*
+- [x] **Canale `send_apprise_message()` Non-Bloccante in `notifications.py`:**
+  - Integrazione della libreria `apprise` (inclusa di default nell'immagine Docker ed extra `[apprise]`) eseguita in thread separato (`asyncio.to_thread`) con pre-caricamento asincrono all'avvio per latenza zero al primo alert (Issue #111).
+  - Supporto diretto ad URL **Microsoft Teams Workflows**, **Slack**, **Google Chat**, **Gotify**, **Matrix** ed **Email**, con mappatura automatica delle severità e conversione HTML localizzato in tutte le lingue supportate (Issue #111).
+- [x] **Pannello UI, Mascheramento Segreti & Pulsante di Test:**
+  - Campi `apprise_enabled` e `apprise_urls` (mascherato con `••••••••` nelle API) nella scheda *Notifiche & Webhook* con test immediato e documentazione (Issue #111).
+
+#### 5. 🛠️ Schermata & Banner di Manutenzione Web UI per Operazioni di Background (Issue #117 — @stevehoek, PR #139 — @todddube) *(Anticipata in v1.7.0)*
+- [x] **Maintenance / Housekeeping State Interceptor (`/api/health` & Middleware):**
+  - Esposizione di uno stato `maintenance` (con dettagli `stage` e tempo trascorso) durante operazioni intensive all'avvio e auto-riparazione indici SQLite (`repair_if_malformed`) (Issue #117).
+- [x] **Splash Screen & Banner Informatico UI Non-Bloccante (stile Emby/Plex):**
+  - Overlay visivo animato con messaggio descrittivo localizzato, prevenendo l'impressione di crash o stato offline (Issue #117).
+  - Auto-reconnect polling ad alta frequenza su `/api/health` con ripristino istantaneo della dashboard alla conclusione della manutenzione (Issue #117).
+
+#### 6. 📖 Manuali Puntuali & Guide Guidate Step-by-Step per Utenti Non Esperti
+- [ ] **Guide Step-by-Step Integrate nei Pannelli di Configurazione:**
+  - Guide pratiche, chiare e prive di gergo tecnico accessibili con un clic direttamente da ogni scheda o pannello con modale o cassetto informativo dedicato.
+  - Esempio Notifiche Pushover: pulsante *"Come configurare Pushover sul telefono"* con la procedura guidata in 3 passaggi (1. Installazione app Pushover su iOS/Android e login; 2. Recupero User Key e creazione API Token dell'applicazione su pushover.net; 3. Inserimento credenziali e test immediato con invio notifica di prova con suono sul telefono).
+  - Guide analoghe integrate per tutti gli altri canali: Telegram (creazione bot via @BotFather e recupero Chat ID con @userinfobot), Discord (creazione Webhook canale server), Ntfy (scelta topic pubblico o self-hosted), Webhook generico e Apprise.
+- [ ] **Tooltip Esplicativi & Pulsanti Help (?) per Ogni Funzione:**
+  - Introduzione di pulsanti di aiuto rapido `?` accanto a tutte le voci e sezioni più tecniche (Pi-hole, AdGuard Home, Custom/Split DNS, MQTT, regole firewall IPv6, Nightly Maintenance, ecc.) che spieghino chiaramente cosa fa la funzione, perché attivarla e come compilarla, assumendo che l'utente finale non abbia competenze sistemistiche o di networking.
+- [ ] **Arricchimento del Manuale Utente Multilingua in-app:**
+  - Espansione dei 16 capitoli del manuale utente in tutte le 9 lingue (`app/i18n_locales/<lang>/manual/`) con sezioni "Guida Passo-Passo" e illustrazioni pratiche per tutte le funzionalità operative della suite.
+
+#### 7. 👥 Riconoscimento & Separazione Dispositivi Rete Ospiti (Guest Network) (Issue #131 — @SecurityJon, PR #155 — @todddube) *(Anticipata in v1.8.0)*
+- [x] **Estrazione & Normalizzazione `is_guest` nei Dispositivi (`eero_client.py`):**
+  - Mappatura sistematica del flag booleano `is_guest: true/false` fornito dagli endpoint `/devices` e `/networks/{id}/devices` di eero Cloud all'interno di `_normalize_device()`.
+- [x] **Badge Visivo, Card Guest Wi-Fi & Filtro Rete (`overview_tab.html`, `devices_section.html`, `modules/devices.js`):**
+  - Distintivo visivo dedicato (*Ospite* / *Guest*) in tabella e card, pillola cliccabile `"Guests: N"` nella card Client Connessi, card dedicata **Guest Wi-Fi** in Panoramica (stato on/off, SSID senza password, lista ospiti online e QR code), conteggio ospiti per nodo e filtro `?category=guest` (PR #155).
+- [x] **Attributo `is_guest`, Sensore `eero Guest Clients` & Automazioni Home Assistant via MQTT (`mqtt_client.py`):**
+  - Esposizione di `"is_guest"` e `"network_type": "guest" | "home"` negli attributi dei device tracker MQTT e del nuovo sensore **`eero Guest Clients`** (`guest_clients` in telemetria full + live), consentendo automazioni immediate in Home Assistant all'accesso di ospiti (Issue #131, PR #155).
+
+#### 8. 🎛️ Controllo Nativo Impostazioni eero, Luminosità LED & Hub Port Forwarding Centralizzato (Issue #152 — @lnlyssg)
+- [ ] **Impostazioni Native Rete & eero Labs (`PUT /2.2/networks/{id}/settings`):**
+  - Collegamento reale dell'endpoint `POST /api/network/advanced` (attualmente stub in `app/routers/network.py`) a un nuovo metodo `eero_client.update_network_settings()` in `app/services/eero/network.py` con lettura/normalizzazione completa in `_normalize_network_details()`.
+  - Pannello interattivo con toggle persistenti per **SQM** (*Smart Queue Management / Optimize for Conferencing & Gaming*), **IPv6**, **UPnP**, **Band Steering**, **WPA3**, **Thread** e **Local DNS Caching**, protetto da RBAC `action_manage_rules` e dotato di rilevamento automatico **Bridge Mode** (disabilitazione pulita con tooltip informativo per i parametri gestiti dal router a monte).
+- [ ] **Regolazione Luminosità LED per Nodo & Globale (0–100%):**
+  - Estensione di `set_eero_led()` / `set_all_leds()` in `app/services/eero/mesh.py` con `set_eero_led_brightness()` (`PUT /2.2/eeros/{id}/led_brightness` / `status_light`), valorizzando il campo `led_brightness` già estratto per ogni nodo.
+  - Endpoint REST dedicato (`PUT /api/network/eeros/{eero_id}/led-brightness` + controllo globale) e slider 0–100% nella UI della topologia nodi eero.
+- [ ] **Hub Centralizzato Port Forwarding & Prenotazioni DHCP (Vista Unificata):**
+  - Nuova vista tabellare unificata (ricercabile e filtrabile per dispositivo, porta o protocollo) alimentata dall'endpoint `GET /api/devices/rules/forwards` già esistente, per consultare e gestire in un unico posto tutte le regole di Port Forwarding e le prenotazioni IP statiche dell'intera rete con aggiunta ed eliminazione inline (`add_port_forward`, `delete_port_forward`, `add_reservation`, `delete_reservation`), affiancando la configurazione per singolo dispositivo.
+- [ ] **Vista Dedicata & Gestione Completa Profili eero:**
+  - Nuova scheda/vista dedicata per consultare, creare, rinominare, mettere in pausa ed eliminare i profili eero e assegnare dispositivi in blocco (sfruttando le API CRUD già presenti in `app/routers/profiles.py`, su feedback di `@lnlyssg` in Issue #152).
+- [ ] **Parità Demo Mode, Localizzazione (9 Lingue) & Test di Regressione:**
+  - Stato simulato completo in `app/services/eero/fixtures.py` per tutti i toggle eero, luminosità LED e regole forwarding/DHCP, chiavi i18n complete in tutte le 9 lingue e test `unittest` dedicati (incluse verifiche Bridge Mode e RBAC).
+
+---
+
+### 🗄️ Release v1.8.2 — Ecosistema NAS & Proxmox Community (Discussion #109, Issues #119-#122)
+
+> **Obiettivo:** Portare Dashboard_EERO nei principali app store e cataloghi homelab dedicati a NAS e virtualizzazione domestica con installazione 1-clic e aggiornamenti trasparenti.
+
+#### 1. 🐧 Script Ufficiale Proxmox VE Community (Issue #119 — @BaRaD5)
+- [ ] **Integrazione con `community-scripts/ProxmoxVE`:** Pull Request ufficiale con script `ct/eero-dashboard.sh` e `install/eero-dashboard-install.sh` per installazione automatizzata 1-clic di un LXC container Debian 12 minimale con Python 3 e unit `systemd`, con footprint di soli ~60-80 MB di RAM (Issue #119).
+
+#### 2. 🗄️ Template Ufficiale Unraid Community Applications (Issue #120 — @rvs007)
+- [ ] **Manifesto XML Unraid CA (`unraid/eero-dashboard.xml`):** Template conforme allo schema ufficiale Unraid CA con pre-configurazione WebUI port (`8085`), volume dati persistente `/mnt/user/appdata/eero-dashboard -> /app/data`, icone ufficiali e variabili predefinite per installazione con 1 clic dall'app store *Apps* (Issue #120).
+
+#### 3. 📦 Synology NAS DSM 7.2+ Container Manager (Issue #121 — @jonmacdonald)
+- [ ] **Deploy & Auto-Update Seamless per Synology NAS:** Template e automazione aggiornamenti one-click per Container Manager di Synology DSM tramite socket Docker `/var/run/docker.sock` o webhook, prevenendo la ricreazione manuale del container (Issue #121).
+
+#### 4. 🐧 Linux Nativo (`systemd` / Raspberry Pi / .deb / .rpm) (Issue #122 — @jpatchMC)
+- [ ] **Script Installer One-Liner (`install.sh`) & Pacchetti `.deb` / `.rpm`:** Installazione automatizzata in `/opt/eero-dashboard` con `.venv` isolato, utente di servizio `eero`, `DATA_DIR=/var/lib/eero-dashboard`, unit `systemd` (`eero-dashboard.service`) con auto-start e log su `journalctl` e workflow di pacchettizzazione nativa Debian/Ubuntu (`.deb`) e Fedora/RHEL/Rocky (`.rpm`) (Issue #122).
+
+---
+
+### 🏠 Release v1.8.3 — Home Assistant OS Add-on (Ingress), NextDNS Cloud Sync & PyPI (Discussion #109, Issues #123-#125)
+
+> **Obiettivo:** Integrazione nativa in Home Assistant OS con visualizzazione nella barra laterale, sincronizzazione DNS estesa a NextDNS e distribuzione Python standalone.
+
+#### 1. 🏠 Home Assistant OS Add-on con Supporto Ingress (Issue #123 — @tekzer0)
+- [ ] **Repository Add-on Dedicata (`Dashboard_EERO-ha-addon`):** Creazione repository ufficiale con `repository.yaml`, `config.yaml`, `build.yaml` e Dockerfile multi-arch (amd64, aarch64) (Issue #123).
+- [ ] **Supporto Nativo HA Ingress:** Configurazione `ingress: true` e gestione dinamica del reverse-proxy path (`root_path` FastAPI) per visualizzare la dashboard direttamente nella sidebar dell'app Home Assistant (Issue #123).
+- [ ] **Auto-Connessione Broker MQTT Mosquitto:** Riconoscimento automatico del broker MQTT locale di Home Assistant se presente sulla rete interna (Issue #123).
+
+#### 2. 🛡️ Sincronizzazione Nomi Dispositivi con NextDNS (Issue #124 — @XprofQ)
+- [ ] **Worker `nextdns_sync.py` via REST API:** Integrazione con l'API Cloud di NextDNS (`https://api.nextdns.io/profiles/{profile_id}/rewrites`) per sincronizzare automaticamente i nomi personalizzati e gli indirizzi IP dei client eero nelle DNS Rewrites del profilo NextDNS (Issue #124).
+- [ ] **Pannello di Configurazione NextDNS:** Campi dedicati per `NextDNS API Key`, `Profile ID` e toggle di sincronizzazione automatica nella scheda *Impostazioni DNS* (Issue #124).
+
+#### 3. 📦 Pacchetto Standalone PyPI / `pipx` (Issue #125)
+- [ ] **Pubblicazione su PyPI (`pyproject.toml`):** Definizione console script `eero-dashboard` per esecuzione diretta via `pipx install eero-dashboard` con extra opzionale `[apprise]` (Issue #125).
+
+---
+
+### 🖥️ Release v1.8.4 — Applicazioni Desktop Native Windows & macOS (Discussion #109, Issues #126, #127)
+
+> **Obiettivo:** Offrire un'esperienza applicativa desktop standalone con icone nella barra delle applicazioni / menu bar e finestra integrata senza necessità di Docker.
+
+#### 1. 🪟 App Desktop Windows (.exe con System Tray & WebView2) (Issue #126)
+- [ ] **Launcher Tray + WebView2 (`PyInstaller` + `pystray` + `pywebview`):** Server Uvicorn in background su `127.0.0.1`, icona System Tray con menu (*Apri Dashboard*, *Avvio all'accesso*, *Esci*) e finestra nativa Edge WebView2 (Issue #126).
+- [ ] **CI/CD Build Windows:** Workflow GitHub Actions dedicato con output installer `.msi` / `.exe` portabile (Issue #126).
+
+#### 2. 🍏 App Desktop macOS (.dmg Universal Binary con Menu Bar) (Issue #127 — @stevehoek)
+- [ ] **Menu Bar App + WebKit WebView:** Icona nella barra dei menu superiore di macOS, avvio automatico all'accesso e finestra nativa WebKit con bundle `.app` e pacchetto `.dmg` (Issue #127).
+- [ ] **Universal Binary Apple Silicon & Intel:** Compilazione automatizzata via GitHub Actions (`macos-latest`) per architetture `arm64` e `x86_64` (Issue #127).
+
+---
+
+### 🤖 Release v1.8.5 — AI In-App Copilot, Log Doctor, Assistenza alla Configurazione & Statistiche Radio Wi-Fi per Nodo (Issue #145)
+
+> **Obiettivo:** Dotare la dashboard di un assistente AI integrato e leggero per supportare proattivamente gli utenti nell'interpretazione degli errori di log e nella validazione delle configurazioni, affiancato da un sistema avanzato di telemetria e grafici storici a 24 ore per le radio Wi-Fi di ciascun nodo eero per diagnosticare saturazione e disconnessioni IoT senza richiedere abbonamenti aggiuntivi.
+
+#### 1. 🩺 Log Doctor: Diagnosi Proattiva Errori & Warning con 1 Clic
+- [ ] **Rilevamento Intelligente nel Live Log Viewer (`index.html` & `app.js`):**
+  - Integrazione di un pulsante contestuale `💡 Come Risolvere` o `🩺 Diagnosi Assistita` accanto a ogni riga di livello `WARNING` o `ERROR` nella console dei log live.
+  - Apertura di una modale o cassetto laterale esplicativo che traduce il messaggio tecnico in spiegazioni chiare e comprensibili nella lingua attiva dell'utente.
+- [ ] **Knowledge Base Deterministica Locale (Offline, Istantanea & Senza Costi):**
+  - Motore di matching ad alta precisione in `app/services/ai_assistant.py` basato sui pattern consolidati di `EERO_DASHBOARD_KNOWLEDGE_BASE.md` (es. permessi read-only Pi-hole v6 / `app_sudo`, certificati SSL non verificati, eero Bridge mode 404, rate-limit cloud eero, lock SQLite, token notifiche invalidi, sticky client roaming).
+  - Tempo di risposta immediato (< 10 ms), zero allucinazioni e conformità totale alla privacy (nessun dato, IP o credenziale inviato all'esterno).
+
+#### 2. 🛡️ Assistente alla Configurazione Preventivo (Setup Copilot)
+- [ ] **Validazione Guidata nei Moduli Operativi:**
+  - Pulsante *"Verifica Configurazione"* nei form complessi (DNS Multi-Engine, Notifiche Telegram/Pushover/Discord/Ntfy, MQTT Home Assistant, Amazon OAuth2 PKCE).
+  - Analisi preventiva delle incongruenze (es. App Password Pi-hole vs Web Password, porte occupate, formati webhook errati, token troncati) prima del salvataggio, prevenendo errori a runtime.
+- [ ] **Badge Notifica di Sistema per Errori Silenti:**
+  - Segnalatore visivo non invasivo nell'header della dashboard in caso di errori critici in background, con riepilogo in linguaggio naturale e suggerimento della contromisura.
+
+#### 3. 💬 Agente Conversazionale Opzionale (LLM Provider / Ollama Locale)
+- [ ] **Integrazione Opzionale LLM (Gemini API, OpenAI o Ollama):**
+  - Modulo opzionale configurabile dall'utente con inserimento facoltativo di API Key (es. Google Gemini Free Tier, OpenAI) o endpoint Ollama homelab locale (`http://localhost:11434`).
+  - Chatbot contestuale per domande libere di networking e supporto (es. *"Perché il mio laptop si collega a 2.4 GHz invece che a 5 GHz?"*, *"Come posso ottimizzare il posizionamento dei miei nodi eero?"*).
+  - Sanitizzazione rigorosa e automatica di tutti i prompt (mascheramento preventivo di password, token, MAC address reali e IP pubblici prima dell'eventuale inoltro all'LLM esterno).
+
+#### 4. 📡 Statistiche Radio Wi-Fi per Nodo & Grafico Storico Rolling 24h (Issue #145 — @rvs007)
+- [ ] **Storicizzazione Telemetria Radio per Nodo & Banda (`node_radio_history` Multi-Network Ready):**
+  - Campionamento periodico nel `background_poller` per ciascun nodo eero e singola banda di frequenza (`2.4 GHz`, `5 GHz`, `6 GHz`) su nuova tabella SQLite già predisposta con `network_id` (compatibilità nativa con `v1.9.0`) e retention automatica rolling.
+- [ ] **Approccio Trasparente a Doppio Livello (100% Telemetria Autentica, Zero Metriche Fittizie):**
+  - *Livello 1 — Metriche RF Native Cloud (se esposte):* estrazione automatica di `busyness` / `channel_utilization`, `noise_floor` (dBm) e indicatori di interferenza qualora presenti nei payload `/eeros` o disponibili sull'account (es. **eero Plus**).
+  - *Livello 2 — Metriche Radio Calcolate per Tutti gli Utenti (senza eero Plus):* calcolo deterministico dai parametri reali dei client attestati su ciascuna radio del nodo: **RSSI medio / minimo / P10 (dBm)**, qualità backhaul wireless, conteggio client attivi, throughput aggregato per radio e **stima del carico Airtime locale (%)** ($\sum \text{Throughput}_i / \text{PHY Bitrate}_i$), etichettata in modo trasparente come carico radio locale stimato (distinto dal rumore RF ambientale esterno).
+- [ ] **Grafico Interattivo Rolling 24h & Correlazione Diagnostica IoT:**
+  - Vista grafica interattiva (Chart.js) a 24 ore per ciascun nodo eero con filtro per banda (`2.4 / 5 / 6 GHz`) per individuare picchi di congestione prolungati e degrado del segnale sui dispositivi IoT, integrata con gli avvisi proattivi di *AI Network Diagnostics* e *Log Doctor* (Issue #145).
+
+---
+
+### 🌐 Release v1.9.0 — Architettura Multi-Rete & Polling Simultaneo (Issue #114 — @stevehoek)
+
+> **Obiettivo:** Consentire la gestione e visualizzazione contemporanea di più reti eero (es. "Home" e "Cottage") da una singola istanza della dashboard.
+
+#### 1. 🌐 Refactoring Multi-Tenant del Background Poller & Cache
+- [ ] **Polling a Rotazione per Tutte le Reti dell'Account:** Aggiornamento del `background_poller` per iterare ed estrarre la telemetria di tutte le reti mesh autorizzate (`available_networks`), mantenendo cache RAM distinte per `network_id` (Issue #114).
+- [ ] **Isolamento Metriche & Storico SQLite:** Partizionamento deterministico delle serie storiche, notifiche e snapshot per `network_id` (Issue #114).
+
+#### 2. 🖥️ Navigazione Client-Side Indipendente Multi-Scheda
+- [ ] **Selezione Rete Guidata da URL o Parametro di Sessione Client:** Passaggio da stato server-side a parametro client-side (es. `/network/{network_id}` o header di richiesta), permettendo a due o più schede del browser collegate alla stessa istanza di monitorare reti differenti contemporaneamente senza interferenze (Issue #114).
 
 ---
 

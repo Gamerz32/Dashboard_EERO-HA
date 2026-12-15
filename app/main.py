@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -6,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -16,11 +17,13 @@ from app import i18n
 from app.i18n import log_event
 from app.config import settings
 from app.services.demo_i18n import is_demo_source_language, localize_demo_payload
+from app.routers.dependencies import get_current_user_optional, require_permission
 from app.routers import (
     analytics, auth, automations, devices, local_auth, logs, manual,
     metrics, network, profiles, schedules, speedtest, system, users
 )
 from app.services.db import db_service
+from app.services.maintenance import STAGE_STARTING, STAGE_STARTUP_FAILED, maintenance_state
 from app.services.eero_client import eero_client
 from app.services.poller import background_poller
 from app.services.dns_cache import enable_dns_cache, disable_dns_cache
@@ -33,17 +36,8 @@ logging.basicConfig(
 logger = logging.getLogger("eero_dashboard")
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Gestione ciclo di vita dell'applicazione: avvio database e poller in background."""
-    logger.info("=" * 60)
-    log_event(logger, logging.INFO, "log_system.app_starting", app_name=settings.app_name, version=settings.app_version)
-    log_event(logger, logging.INFO, "log_system.data_directory", path=settings.data_path.resolve())
-    logger.info("=" * 60)
-
-    # 0. Attivazione In-Memory DNS Caching (Issue #24)
-    enable_dns_cache(ttl_seconds=300)
-
+async def _start_services():
+    """Database, logging, eero session and background workers, in dependency order."""
     # 1. Inizializzazione Database SQLite
     await db_service.init_db()
 
@@ -75,9 +69,61 @@ async def lifespan(app: FastAPI):
     from app.services.mqtt_client import mqtt_service
     await mqtt_service.start()
 
+
+# A normal startup finishes inside this window, exactly as before. A slower one (SQLite auto-repair,
+# long migrations) keeps running in the background while the API reports maintenance (Issue #117).
+STARTUP_GRACE_SECONDS = 3.0
+
+
+async def _run_startup():
+    with maintenance_state.stage_scope(STAGE_STARTING):
+        await _start_services()
+
+
+def _on_background_startup_done(task: asyncio.Task) -> None:
+    if task.cancelled() or task.exception() is None:
+        return
+    logger.error("Application startup failed", exc_info=task.exception())
+    # Keep the API gated: the UI shows the failure instead of a half-initialised dashboard.
+    maintenance_state.begin(STAGE_STARTUP_FAILED)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Gestione ciclo di vita dell'applicazione: avvio database e poller in background."""
+    logger.info("=" * 60)
+    log_event(logger, logging.INFO, "log_system.app_starting", app_name=settings.app_name, version=settings.app_version)
+    log_event(logger, logging.INFO, "log_system.data_directory", path=settings.data_path.resolve())
+    logger.info("=" * 60)
+
+    # 0. Attivazione In-Memory DNS Caching & Custom/Split DNS (Issue #24, Issue #98)
+    enable_dns_cache(
+        ttl_seconds=300,
+        custom_servers=settings.custom_dns_servers,
+        custom_domains=settings.custom_dns_domains,
+    )
+
+    startup = asyncio.create_task(_run_startup())
+    await asyncio.wait({startup}, timeout=STARTUP_GRACE_SECONDS)
+    if startup.done():
+        startup.result()  # a fast failure still aborts the app, as before
+    else:
+        logger.warning("Startup is still running (database housekeeping); serving the maintenance page until it completes.")
+        startup.add_done_callback(_on_background_startup_done)
+
     yield
 
+    if not startup.done():
+        startup.cancel()
+        try:
+            await startup
+        except asyncio.CancelledError:
+            pass
+
     # Chiusura pulita dei processi in background
+    from app.services.log_service import log_service
+    from app.services.mqtt_client import mqtt_service
+    from app.services.retention_worker import retention_worker
     log_event(logger, logging.INFO, "log_system.shutdown_started")
     await mqtt_service.stop()
     await retention_worker.stop()
@@ -189,6 +235,56 @@ async def bind_request_language(request: Request, call_next):
         i18n.reset_request_language(token)
 
 
+_LOCAL_AUTH_PUBLIC_ROUTES = {
+    ("GET", "/api/health"),
+    ("GET", "/api/auth/local/status"),
+    ("POST", "/api/auth/local/setup"),
+    ("POST", "/api/auth/local/login"),
+    ("POST", "/api/auth/local/logout"),
+    ("GET", "/api/system/language"),
+}
+
+
+@app.middleware("http")
+async def enforce_local_auth(request: Request, call_next):
+    """
+    When REQUIRE_LOCAL_AUTH=true, enforces a valid authenticated user session
+    for every /api/* route and /metrics except the explicit public allowlist.
+    """
+    if getattr(settings, "require_local_auth", False):
+        path = request.url.path
+        if (path.startswith("/api/") or path == "/metrics") and (request.method, path) not in _LOCAL_AUTH_PUBLIC_ROUTES:
+            user = await get_current_user_optional(request)
+            if not user:
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": i18n.tr("common.auth_required_operation")},
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def gate_api_during_maintenance(request: Request, call_next):
+    """While startup or a database repair is running, answers API calls with 503 so the UI can show its maintenance overlay (Issue #117)."""
+    path = request.url.path
+    if maintenance_state.active and (path.startswith("/api/") or path == "/metrics") and path != "/api/health":
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "maintenance",
+                # This middleware runs before bind_request_language, so the language is read here.
+                "detail": i18n.tr(
+                    "common.maintenance_in_progress",
+                    request.headers.get("x-dashboard-lang") or request.headers.get("accept-language"),
+                ),
+                "maintenance": maintenance_state.snapshot(),
+            },
+            headers={"Retry-After": "2", "X-Dashboard-Maintenance": maintenance_state.stage or ""},
+        )
+    return await call_next(request)
+
+
 # Definizione Percorsi Static e Template
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -231,7 +327,7 @@ app.include_router(analytics.router)
 @app.get("/api/health")
 async def healthcheck():
     """Endpoint di controllo salute per Docker Healthcheck."""
-    return {
+    payload = {
         "status": "healthy",
         "version": settings.app_version,
         "build_number": settings.build_number,
@@ -240,16 +336,24 @@ async def healthcheck():
         "is_authenticated": eero_client.is_authenticated,
         "demo_mode": settings.demo_mode or (bool(eero_client.user_token) and eero_client.user_token.startswith("demo_")),
     }
+    if maintenance_state.active:
+        # Still HTTP 200 during housekeeping, so the Docker healthcheck does not restart a container mid-repair;
+        # a failed startup answers 503 and the container turns unhealthy.
+        payload["status"] = "error" if maintenance_state.failed else "maintenance"
+        payload["maintenance"] = maintenance_state.snapshot()
+        if maintenance_state.failed:
+            return JSONResponse(status_code=503, content=payload)
+    return payload
 
 
-@app.get("/api/diagnostics/iot-anomalies")
+@app.get("/api/diagnostics/iot-anomalies", dependencies=[Depends(require_permission("view_topology"))])
 async def get_iot_night_anomalies_root_alias(limit: int = 50, days: int = 7):
     """Alias diretto per l'interrogazione delle anomalie IoT notturne."""
     from app.routers.network import get_iot_night_anomalies
     return await get_iot_night_anomalies(limit=limit, days=days)
 
 
-@app.get("/metrics")
+@app.get("/metrics", dependencies=[Depends(require_permission("view_topology"))])
 async def prometheus_metrics_root():
     """Endpoint standard Prometheus / OpenMetrics per lo scraping dei dati di telemetria."""
     from app.routers.metrics import generate_prometheus_metrics

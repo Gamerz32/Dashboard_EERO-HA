@@ -9,6 +9,7 @@ import random
 import re
 import secrets
 import time
+import urllib.parse
 import uuid
 from urllib.parse import parse_qs, urlencode, urlsplit
 from contextlib import asynccontextmanager
@@ -973,10 +974,12 @@ class EeroClient:
         data = dict(raw)
         
         # IP Pubblico / WAN IP (Issue #56: nessun placeholder fittizio 0.0.0.0 né fallback a gateway_ip LAN)
+        lease_dhcp = ((data.get("lease") or {}).get("dhcp") or {}) if isinstance(data.get("lease"), dict) else {}
         pub_ip = (
             data.get("public_ip") or 
             data.get("wan_ip") or 
             (data.get("ip_settings") or {}).get("public_ip") or 
+            (lease_dhcp.get("ip") if isinstance(lease_dhcp, dict) else None) or
             None
         )
         if pub_ip:
@@ -984,6 +987,22 @@ class EeroClient:
             data["public_ip"] = pub_ip_str if pub_ip_str not in ("0.0.0.0", "None", "") else None
         else:
             data["public_ip"] = None
+
+        # Cloud-observed external IP for this specific network (Issue #115: works per-network even behind Double NAT)
+        geo_ip_obj = raw.get("geo_ip") if isinstance(raw.get("geo_ip"), dict) else {}
+        cloud_pub_ip = None
+        for cand in (raw.get("ip"), geo_ip_obj.get("ip"), geo_ip_obj.get("address"), raw.get("external_ip")):
+            if not cand:
+                continue
+            cand_str = str(cand).strip()
+            try:
+                ip_obj = ipaddress.ip_address(cand_str)
+                if ip_obj.is_global and not (ip_obj.version == 4 and ip_obj in ipaddress.ip_network("100.64.0.0/10")):
+                    cloud_pub_ip = cand_str
+                    break
+            except ValueError:
+                continue
+        data["cloud_public_ip"] = cloud_pub_ip
 
         # Gateway IP & Gateway Network Metadata (Issue #56: nessun default 192.168.4.1 hardcoded)
         gw_ip = (
@@ -1052,64 +1071,96 @@ class EeroClient:
         # Stato Connessione WAN: SEMPRE online quando la rete risponde
         data["status"] = "online"
 
+        # Rilevamento Bridge Mode (Issue #115 follow-up: in Bridge Mode le eero non assegnano DHCP né DNS)
+        conn_obj = raw.get("connection") if isinstance(raw.get("connection"), dict) else {}
+        dhcp_obj = raw.get("dhcp") if isinstance(raw.get("dhcp"), dict) else {}
+        dns_obj = raw.get("dns") if isinstance(raw.get("dns"), dict) else {}
+        conn_mode = str(conn_obj.get("mode") or raw.get("connection_mode") or raw.get("network_mode") or "").strip().lower()
+        dhcp_mode = str(dhcp_obj.get("mode") or raw.get("dhcp_mode") or "").strip().lower()
+        dns_top_mode = str(dns_obj.get("mode") or "").strip().lower()
+        is_bridge_mode = (
+            "bridge" in conn_mode
+            or "bridge" in dhcp_mode
+            or dns_top_mode in ("bridge", "bridged")
+            or raw.get("bridge_mode") is True
+            or raw.get("bridged") is True
+        )
+        data["is_bridge_mode"] = bool(is_bridge_mode)
+
         # DNS Servers (Supporta array, dizionario {'ips': [...]}, {'custom': {'nameservers': [...]}}, stringhe e liste annidate - Issue #30)
-        dns_candidates = []
-        for candidate in [
-            data.get("dns"),
-            data.get("dns_servers"),
-            data.get("dns_nameservers"),
-            data.get("wan_dns"),
-            (data.get("dhcp") or {}).get("dns") if isinstance(data.get("dhcp"), dict) else None,
-        ]:
-            if candidate:
-                dns_candidates.append(candidate)
-
-        extracted_ips = []
-
-        def _collect_ips(val):
-            if not val:
-                return
-            if isinstance(val, str):
-                found_ips = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", val)
-                if found_ips:
-                    extracted_ips.extend(found_ips)
-                else:
-                    val_strip = val.strip()
-                    if val_strip and not val_strip.startswith(("{", "[")):
-                        extracted_ips.append(val_strip)
-            elif isinstance(val, list):
-                for item in val:
-                    _collect_ips(item)
-            elif isinstance(val, dict):
-                # Priorità a configurazioni custom e nameservers esplicite
-                for k in ["custom", "nameservers", "ips", "servers", "primary", "secondary", "dns"]:
-                    if k in val and val[k]:
-                        _collect_ips(val[k])
-                # Se ancora nulla, ispeziona ricorsivamente gli altri campi escludendo flag non-IP
-                if not any(re.match(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$", str(x).strip()) for x in extracted_ips):
-                    for k, v in val.items():
-                        if k not in ["parental", "zscaler", "caching", "mode", "policy", "block_malware"]:
-                            _collect_ips(v)
-
-        for raw in dns_candidates:
-            _collect_ips(raw)
-
+        # Nota: quando la rete è in Bridge Mode (o dns.mode è 'automatic'/'isp'), eero conserva in dns.custom i vecchi
+        # server configurati in passato; non vanno esposti perché non sono attivi sulla rete.
         clean_dns = []
-        for ip_str in extracted_ips:
-            ip_clean = str(ip_str).strip().strip("'\"")
-            if ip_clean and re.match(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$", ip_clean):
-                try:
-                    octets = [int(o) for o in ip_clean.split(".")]
-                    if len(octets) == 4 and all(0 <= o <= 255 for o in octets):
-                        if ip_clean not in clean_dns:
-                            clean_dns.append(ip_clean)
-                except Exception:
-                    pass
+        if not is_bridge_mode:
+            dns_candidates = []
+            for candidate in [
+                data.get("dns"),
+                data.get("dns_servers"),
+                data.get("dns_nameservers"),
+                data.get("wan_dns"),
+                dhcp_obj.get("dns") if dhcp_obj else None,
+            ]:
+                if candidate:
+                    dns_candidates.append(candidate)
 
-        if not clean_dns:
-            gw_fallback = data.get("gateway_ip")
-            if gw_fallback:
-                clean_dns = [gw_fallback]
+            extracted_ips = []
+
+            def _collect_ips(val):
+                if not val:
+                    return
+                if isinstance(val, str):
+                    found_ips = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", val)
+                    if found_ips:
+                        extracted_ips.extend(found_ips)
+                    else:
+                        val_strip = val.strip()
+                        if val_strip and not val_strip.startswith(("{", "[")):
+                            extracted_ips.append(val_strip)
+                elif isinstance(val, list):
+                    for item in val:
+                        _collect_ips(item)
+                elif isinstance(val, dict):
+                    val_mode = str(val.get("mode") or "").strip().lower()
+                    custom_sub = val.get("custom")
+                    custom_inactive = (
+                        val_mode in ("automatic", "auto", "isp", "default", "bridge", "bridged")
+                        or (isinstance(custom_sub, dict) and (custom_sub.get("enabled") is False or custom_sub.get("active") is False))
+                    )
+                    priority_keys = (
+                        ["parent", "upstream", "isp", "wan", "nameservers", "ips", "servers", "primary", "secondary", "dns"]
+                        if custom_inactive
+                        else ["custom", "nameservers", "ips", "servers", "primary", "secondary", "parent", "dns"]
+                    )
+                    for k in priority_keys:
+                        if k in val and val[k]:
+                            _collect_ips(val[k])
+                    # Se ancora nulla, ispeziona ricorsivamente gli altri campi escludendo flag non-IP e custom inattivi
+                    if not any(re.match(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$", str(x).strip()) for x in extracted_ips):
+                        skip_keys = {"parental", "zscaler", "caching", "mode", "policy", "block_malware"}
+                        if custom_inactive:
+                            skip_keys.add("custom")
+                        for k, v in val.items():
+                            if k not in skip_keys:
+                                _collect_ips(v)
+
+            for cand_item in dns_candidates:
+                _collect_ips(cand_item)
+
+            for ip_str in extracted_ips:
+                ip_clean = str(ip_str).strip().strip("'\"")
+                if ip_clean and re.match(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$", ip_clean):
+                    try:
+                        octets = [int(o) for o in ip_clean.split(".")]
+                        if len(octets) == 4 and all(0 <= o <= 255 for o in octets):
+                            if ip_clean not in clean_dns:
+                                clean_dns.append(ip_clean)
+                    except Exception:
+                        pass
+
+            if not clean_dns:
+                gw_fallback = data.get("gateway_ip")
+                if gw_fallback:
+                    clean_dns = [gw_fallback]
 
         data["dns_servers"] = clean_dns
 
@@ -1131,8 +1182,8 @@ class EeroClient:
         return data
 
     def _is_gateway_node(self, node: Dict[str, Any]) -> bool:
-        """Verifica accuratamente se un nodo è il Primary Gateway escludendo falsi positivi da stringhe URL/IP (Issue #19)."""
-        if node.get("is_gateway") is True:
+        """Verifica accuratamente se un nodo è il Primary Gateway escludendo falsi positivi da stringhe URL/IP (Issue #19 & Issue #105)."""
+        if node.get("is_gateway") is True or node.get("is_primary_node") is True:
             return True
         if node.get("is_gateway") is False and "gateway" not in node:
             return False
@@ -1310,6 +1361,15 @@ class EeroClient:
             (node.get("interface") or {}).get("ip") or 
             node.get("ipv4") or 
             ""
+        )
+
+        # Primary Node in Bridge Mode (Issue #105 & Issue #129)
+        node["is_primary_node"] = bool(
+            node.get("is_primary_node") is True or
+            node.get("isPrimaryNode") is True or
+            node.get("is_primary") is True or
+            node.get("isPrimary") is True or
+            node.get("primary") is True
         )
 
         # Gateway (Issue #19 fix: non fare casting booleano indiscriminato su stringhe URL)
@@ -1511,6 +1571,15 @@ class EeroClient:
                             port_details.append(f"Port {p_num}{wan_label}: {p_speed}")
                         if is_wan:
                             node["has_wan_port"] = True
+                            lldp_list = p_entry.get("lldpInfo") or p_entry.get("lldp_info") or []
+                            if isinstance(lldp_list, dict):
+                                lldp_list = [lldp_list]
+                            if isinstance(lldp_list, list) and any(
+                                isinstance(li, dict)
+                                and str(li.get("systemName") or li.get("system_name") or "").strip().lower() not in ("", "eero")
+                                for li in lldp_list
+                            ):
+                                node["has_upstream_wan_lldp"] = True
                             if speed_mbps > 0 and wan_port_speed_mbps == 0:
                                 wan_port_speed_mbps = speed_mbps
                         if has_neighbour and speed_mbps > 0 and neighbour_port_speed_mbps == 0:
@@ -1691,6 +1760,9 @@ class EeroClient:
             dev["id"] = dev_id
             dev["url"] = dev.get("url") or (f"/2.2/devices/{dev_id}" if dev_id else "")
             
+            # Keep the name the device itself reports before the display name overwrites it
+            dev["reported_hostname"] = dev.get("hostname") or ""
+
             # Hostname & Display Name
             dev["hostname"] = dev.get("nickname") or dev.get("hostname") or dev.get("display_name") or dev.get("device_name") or dev.get("name") or dev.get("mac") or tr("eero.device_name_fallback")
 
@@ -1888,6 +1960,8 @@ class EeroClient:
             band_str = str(raw_band).lower().replace("ghz", "").replace(" ", "").strip()
             phy_type = str(conn_dict.get("phy_type") or dev.get("phy_type") or iface_dict.get("phy_type") or "").upper()
             chan_width = str(conn_dict.get("channel_width") or dev.get("channel_width") or "").upper()
+            dev["phy_type"] = phy_type or None
+            dev["channel_width"] = chan_width or None
 
             # Check for wired ethernet status in connectivity / interface (Issue #14)
             eth_status = conn_dict.get("ethernet_status") or dev.get("ethernet_status") or iface_dict.get("ethernet_status")
@@ -1909,7 +1983,7 @@ class EeroClient:
                     eth_status.get("link_speed") or 
                     eth_status.get("negotiated_speed")
                 )
-                if sp:
+                if sp and carrier is not False and parse_speed_mbps(sp) > 0:
                     eth_speed_cand.append(sp)
             elif isinstance(eth_status, list):
                 for st in eth_status:
@@ -1923,7 +1997,7 @@ class EeroClient:
                         if carrier is True:
                             eth_carrier_detected = True
                         sp = st.get("speed") or st.get("rate") or st.get("link_speed")
-                        if sp:
+                        if sp and carrier is not False and parse_speed_mbps(sp) > 0:
                             eth_speed_cand.append(sp)
 
             is_wired = (
@@ -1986,24 +2060,56 @@ class EeroClient:
 
             dev["channel"] = channel if channel > 0 else (raw_channel if raw_channel else None)
 
-            # Signal RSSI
-            if "signal_rssi" not in dev or dev["signal_rssi"] is None:
-                rssi = dev.get("rssi")
-                if rssi is None and isinstance(dev.get("connectivity"), dict):
-                    sig_val = dev["connectivity"].get("signal")
-                    if isinstance(sig_val, dict):
-                        rssi = sig_val.get("rx_rssi") or sig_val.get("rssi") or sig_val.get("signal_dbm") or sig_val.get("score")
-                    elif sig_val is not None:
-                        sig_str = str(sig_val)
-                        try:
-                            if sig_str:
-                                rssi = int(sig_str.split()[0].replace("dBm", "").replace("dbm", ""))
-                        except Exception:
-                            rssi = None
-                    if rssi is None:
-                        rssi = dev["connectivity"].get("rx_rssi") or dev["connectivity"].get("rssi") or dev["connectivity"].get("signal_dbm")
-                # Nessun valore inventato: senza segnale dal cloud resta None (nessun campione nello storico RSSI)
-                dev["signal_rssi"] = rssi
+            # Signal RSSI (Issue #110: normalizzazione robusta di stringhe "-78 dBm", float, dict e signal_avg)
+            def _parse_rssi_dbm(val: Any) -> Optional[int]:
+                if val is None or isinstance(val, bool):
+                    return None
+                if isinstance(val, (int, float)):
+                    iv = int(round(float(val)))
+                    return iv if -120 <= iv < 0 else None
+                if isinstance(val, dict):
+                    for k in ("rx_rssi", "rssi", "signal_dbm", "signal_avg", "signal", "signal_strength", "dbm", "rx_rate_info", "tx_rate_info"):
+                        parsed = _parse_rssi_dbm(val.get(k))
+                        if parsed is not None:
+                            return parsed
+                    return None
+                s_val = str(val).replace("\u2212", "-").replace("\u2013", "-").replace("\u2014", "-")
+                m = re.search(r"-\s*(\d+(?:\.\d+)?)", s_val)
+                if m:
+                    try:
+                        iv = -int(round(float(m.group(1))))
+                        return iv if -120 <= iv < 0 else None
+                    except Exception:
+                        return None
+                return None
+
+            rssi_parsed: Optional[int] = None
+            for rssi_cand in (
+                dev.get("signal_rssi"),
+                dev.get("rssi"),
+                dev.get("rx_rssi"),
+                dev.get("signal_dbm"),
+                dev.get("signal"),
+                dev.get("signal_avg"),
+                dev.get("signal_strength"),
+                conn_dict.get("signal"),
+                conn_dict.get("signal_avg"),
+                conn_dict.get("signal_strength"),
+                conn_dict.get("rx_rssi"),
+                conn_dict.get("rssi"),
+                conn_dict.get("signal_dbm"),
+                conn_dict.get("rx_rate_info"),
+                conn_dict.get("tx_rate_info"),
+                iface_dict.get("signal"),
+                iface_dict.get("rssi"),
+                iface_dict.get("rx_rssi"),
+                dev.get("wireless_details"),
+            ):
+                rssi_parsed = _parse_rssi_dbm(rssi_cand)
+                if rssi_parsed is not None:
+                    break
+            # Nessun valore inventato: senza segnale dal cloud resta None (nessun campione nello storico RSSI)
+            dev["signal_rssi"] = rssi_parsed
 
             # Ethernet Speed extraction (Point 3 & Issue #14)
             eth_speed_str = ""
@@ -2069,9 +2175,10 @@ class EeroClient:
             c_id = ""
             c_name = ""
             c_url = ""
+            c_is_proxied = False
 
             def _extract_source_candidate(src: Any):
-                nonlocal c_id, c_name, c_url
+                nonlocal c_id, c_name, c_url, c_is_proxied
                 if isinstance(src, dict):
                     u = str(src.get("url") or "")
                     if u:
@@ -2080,6 +2187,8 @@ class EeroClient:
                     if not c_id:
                         c_id = str(src.get("id") or src.get("serial") or "")
                     c_name = str(src.get("location") or src.get("name") or src.get("nickname") or "")
+                    if src.get("is_proxied_node") or src.get("isProxiedNode"):
+                        c_is_proxied = True
                 elif isinstance(src, str) and src:
                     if "/" in src:
                         c_url = src
@@ -2104,6 +2213,28 @@ class EeroClient:
             dev["connected_eero_id"] = c_id
             dev["connected_eero_name"] = c_name
             dev["connected_eero_url"] = c_url
+            dev["connected_to_proxied_node"] = c_is_proxied
+            dev["is_proxied_node"] = bool(
+                dev.get("is_proxied_node")
+                or dev.get("isProxiedNode")
+                or dev.get("is_proxy_node")
+                or dev.get("isProxyNode")
+            )
+
+            # Se il dispositivo è un Echo o nodo extender Built-in con telemetria Wi-Fi attiva,
+            # assicura lo stato 'connected' anche se il cloud eero segnala connected: false nel payload (Issue #135)
+            if not dev.get("connected"):
+                is_echo_or_proxied = (
+                    dev.get("is_proxied_node")
+                    or dev.get("connected_to_proxied_node")
+                    or "echo" in str(dev.get("model") or "").lower()
+                    or "echo" in str(dev.get("nickname") or dev.get("hostname") or dev.get("name") or "").lower()
+                )
+                if is_echo_or_proxied and (
+                    (dev.get("signal_rssi") is not None and dev.get("connected_eero_name"))
+                    or (dev.get("channel") and dev.get("connected_eero_name"))
+                ):
+                    dev["connected"] = True
 
             # Usage / Throughput rates (STRICT REAL DATA ONLY)
             usage = dev.get("usage")
@@ -2304,6 +2435,12 @@ class EeroClient:
                             primary_gw = next((n for n in gw_nodes if n.get("ip") == gw_cached_ip), gw_nodes[0])
                         else:
                             primary_gw = gw_nodes[0]
+
+                # 4b. Bridge Mode Primary Node & Upstream WAN LLDP Neighbor (Issue #105)
+                if not primary_gw:
+                    primary_gw = next((n for n in nodes if n.get("is_primary_node") is True), None)
+                if not primary_gw:
+                    primary_gw = next((n for n in nodes if n.get("has_upstream_wan_lldp") is True), None)
 
                 # 5. Nodo con porta WAN reale attiva / collegata all'ONT/modem (fallback in assenza di IP/metadati)
                 if not primary_gw:
@@ -3906,6 +4043,12 @@ class EeroClient:
                     "id": "dev_01",
                     "mac": "B4:2E:99:A1:01:10",
                     "hostname": "MacBook-Pro-M3",
+                    "manufacturer": "Apple",
+                    "model_name": "MacBook Pro 14-inch",
+                    "last_active": "2026-11-07T09:12:00Z",
+                    "is_guest": False,
+                    "phy_type": "WIFI7",
+                    "channel_width": "160 MHZ",
                     "nickname": "MacBook Pro Lavoro",
                     "ip": "192.168.4.101",
                     "ipv6_addresses": ["2001:db8:1a:2b::101", "2001:db8:1a:2b:89ab:cdef:1234:5678"],
@@ -3956,6 +4099,12 @@ class EeroClient:
                     "id": "dev_03",
                     "mac": "F4:F5:DB:33:44:55",
                     "hostname": "iPhone-15-Pro",
+                    "manufacturer": "Apple",
+                    "model_name": "iPhone 15 Pro",
+                    "last_active": "2026-11-07T09:30:00Z",
+                    "is_guest": False,
+                    "phy_type": "WIFI6",
+                    "channel_width": "80 MHZ",
                     "nickname": "iPhone Personale",
                     "ip": "192.168.4.110",
                     "ipv6_addresses": ["2001:db8:1a:2b:f4f5:dbff:fe33:4455"],
@@ -3981,6 +4130,12 @@ class EeroClient:
                     "id": "dev_04",
                     "mac": "28:70:4E:88:99:AA",
                     "hostname": "Sony-Bravia-OLED-4K",
+                    "manufacturer": "Sony",
+                    "model_name": "BRAVIA XR A80L",
+                    "last_active": "2026-11-06T22:05:00Z",
+                    "is_guest": False,
+                    "phy_type": "WIFI5",
+                    "channel_width": "80 MHZ",
                     "nickname": "Smart TV OLED 65\"",
                     "ip": "192.168.4.120",
                     "connected": True,
@@ -4050,6 +4205,12 @@ class EeroClient:
                     "id": "dev_07",
                     "mac": "5C:02:72:11:22:33",
                     "hostname": "Shelly-Pro-4PM",
+                    "manufacturer": "Allterco Robotics",
+                    "model_name": "Shelly Pro 4PM",
+                    "last_active": "2026-11-07T09:31:00Z",
+                    "is_guest": False,
+                    "phy_type": "WIFI4",
+                    "channel_width": "20 MHZ",
                     "nickname": "Quadro Elettrico Domotica",
                     "ip": "192.168.4.55",
                     "connected": True,
@@ -4073,6 +4234,12 @@ class EeroClient:
                     "id": "dev_08",
                     "mac": "E0:4F:43:AA:BB:CC",
                     "hostname": "Apple-iPad-Air",
+                    "manufacturer": "Apple",
+                    "model_name": "iPad Air",
+                    "last_active": "2026-11-04T18:40:00Z",
+                    "is_guest": True,
+                    "phy_type": "WIFI6",
+                    "channel_width": "40 MHZ",
                     "nickname": "iPad Cucina / Ricette",
                     "ip": "192.168.4.135",
                     "connected": False,
@@ -4560,6 +4727,563 @@ class EeroClient:
                 "upload_rate_mbps": d.get("upload_rate_mbps", 0.0),
             })
         return {"status": "success", "network_id": net_id, "devices": results}
+
+    # =====================================================================
+    # v1.7.0 — IPv6 FIREWALL RULES, PLACEMENT TEST, GUARDIAN VPN & AMAZON OAUTH
+    # =====================================================================
+
+    async def get_ipv6_firewall_rules(self, network_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Recupera le regole del firewall IPv6 (pinhole) con risoluzione automatica e fallback endpoint (Issue #90)."""
+        if not self.current_network_id and not settings.demo_mode:
+            try:
+                await self.fetch_account_info()
+            except Exception as e:
+                logger.debug(f"Account info fetch error for IPv6 rules: {e}")
+
+        raw_id = network_id or self.current_network_id
+        clean_net_id = str(raw_id or "").strip().rstrip("/").split("/")[-1]
+        if not clean_net_id:
+            return []
+
+        if self.is_demo_mode:
+            return list(self._demo_state.setdefault("ipv6_firewall_rules", [
+                {
+                    "id": "fw6_demo_1",
+                    "device_name": "Proxmox-VE-Server",
+                    "mac": "bc:24:11:aa:bb:01",
+                    "protocol": "tcp",
+                    "ports": "443",
+                    "enabled": True,
+                }
+            ]))
+
+        candidate_endpoints = [
+            f"{EERO_API_BASE}/networks/{clean_net_id}/firewall_rules",
+            f"{EERO_API_BASE}/networks/{clean_net_id}/ipv6/firewall_rules",
+            f"{EERO_API_BASE}/networks/{clean_net_id}/pinholes",
+        ]
+
+        try:
+            async with self._client_session() as client:
+                for endpoint in candidate_endpoints:
+                    try:
+                        resp = await client.get(endpoint, headers=self._get_headers())
+                        if resp.status_code == 200:
+                            raw_data = resp.json().get("data", [])
+                            rules = raw_data.get("rules", []) if isinstance(raw_data, dict) else (raw_data if isinstance(raw_data, list) else [])
+                            normalized = []
+                            for idx, r in enumerate(rules):
+                                if not isinstance(r, dict):
+                                    continue
+                                r_url = str(r.get("url") or "")
+                                r_id = str(r.get("id") or (r_url.rstrip("/").split("/")[-1] if r_url else f"rule_{idx}"))
+                                normalized.append({
+                                    "id": r_id,
+                                    "url": r_url,
+                                    "device_name": r.get("device_name") or r.get("nickname") or r.get("hostname") or r.get("mac") or "Device",
+                                    "mac": r.get("mac") or r.get("device_mac") or "",
+                                    "protocol": str(r.get("protocol") or "tcp").lower(),
+                                    "ports": str(r.get("ports") or r.get("port_range") or r.get("port") or ""),
+                                    "enabled": bool(r.get("enabled", True)),
+                                })
+                            return normalized
+                    except Exception as sub_err:
+                        logger.debug(f"Candidate endpoint {endpoint} error: {sub_err}")
+
+                # Fallback: check network details for embedded firewall/pinhole rules
+                try:
+                    resp_net = await client.get(f"{EERO_API_BASE}/networks/{clean_net_id}", headers=self._get_headers())
+                    if resp_net.status_code == 200:
+                        net_data = resp_net.json().get("data", {})
+                        embedded_rules = net_data.get("firewall_rules") or net_data.get("ipv6_firewall_rules") or net_data.get("pinholes") or []
+                        if isinstance(embedded_rules, list) and embedded_rules:
+                            normalized = []
+                            for idx, r in enumerate(embedded_rules):
+                                if not isinstance(r, dict):
+                                    continue
+                                r_url = str(r.get("url") or "")
+                                r_id = str(r.get("id") or (r_url.rstrip("/").split("/")[-1] if r_url else f"rule_{idx}"))
+                                normalized.append({
+                                    "id": r_id,
+                                    "url": r_url,
+                                    "device_name": r.get("device_name") or r.get("nickname") or r.get("hostname") or r.get("mac") or "Device",
+                                    "mac": r.get("mac") or r.get("device_mac") or "",
+                                    "protocol": str(r.get("protocol") or "tcp").lower(),
+                                    "ports": str(r.get("ports") or r.get("port_range") or r.get("port") or ""),
+                                    "enabled": bool(r.get("enabled", True)),
+                                })
+                            return normalized
+                except Exception as net_err:
+                    logger.debug(f"Fallback network details error: {net_err}")
+
+        except Exception as e:
+            logger.debug(f"IPv6 firewall rules fetch error: {e}")
+        return []
+
+    async def add_ipv6_firewall_rule(self, rule: Dict[str, Any], network_id: Optional[str] = None) -> Dict[str, Any]:
+        """Crea una nuova regola pinhole nel firewall IPv6 (Issue #90)."""
+        if not self.current_network_id and not settings.demo_mode:
+            try:
+                await self.fetch_account_info()
+            except Exception as e:
+                logger.debug(f"Account info fetch error for IPv6 rules: {e}")
+
+        raw_id = network_id or self.current_network_id
+        clean_net_id = str(raw_id or "").strip().rstrip("/").split("/")[-1]
+        if not clean_net_id:
+            raise ValueError(tr("eero.no_network_selected"))
+        mac = str(rule.get("mac") or "").strip()
+        ports = str(rule.get("ports") or "").strip()
+        protocol = str(rule.get("protocol") or "tcp").strip().lower()
+        device_name = str(rule.get("device_name") or mac or "Device").strip()
+        if not ports:
+            raise ValueError("Port or port range is required")
+
+        if self.is_demo_mode:
+            rules = self._demo_state.setdefault("ipv6_firewall_rules", [])
+            new_rule = {
+                "id": f"fw6_{int(time.time() * 1000)}",
+                "device_name": device_name,
+                "mac": mac,
+                "protocol": protocol,
+                "ports": ports,
+                "enabled": True,
+            }
+            rules.append(new_rule)
+            return {"status": "success", "rule": new_rule}
+
+        payload = {
+            "mac": mac,
+            "protocol": protocol,
+            "ports": ports,
+            "enabled": True,
+        }
+        candidate_endpoints = [
+            f"{EERO_API_BASE}/networks/{clean_net_id}/firewall_rules",
+            f"{EERO_API_BASE}/networks/{clean_net_id}/ipv6/firewall_rules",
+            f"{EERO_API_BASE}/networks/{clean_net_id}/pinholes",
+        ]
+        last_status = 0
+        async with self._client_session() as client:
+            for endpoint in candidate_endpoints:
+                try:
+                    resp = await client.post(endpoint, headers=self._get_headers(), json=payload)
+                    if resp.status_code in (200, 201, 204):
+                        data = resp.json().get("data", payload) if resp.text else payload
+                        return {"status": "success", "rule": data}
+                    last_status = resp.status_code
+                except Exception as sub_err:
+                    logger.debug(f"Candidate endpoint {endpoint} error: {sub_err}")
+
+            if last_status == 404:
+                raise RuntimeError(
+                    "eero Cloud API returned HTTP 404. IPv6 firewall rules (pinholes) are unavailable or disabled by eero on this network (e.g. Bridge Mode or IPv6 inactive)."
+                )
+            raise RuntimeError(f"Cloud API returned HTTP {last_status or 500}")
+
+    async def delete_ipv6_firewall_rule(self, rule_id: str, network_id: Optional[str] = None) -> Dict[str, Any]:
+        """Elimina una regola dal firewall IPv6 (Issue #90)."""
+        if not self.current_network_id and not settings.demo_mode:
+            try:
+                await self.fetch_account_info()
+            except Exception as e:
+                logger.debug(f"Account info fetch error for IPv6 rules: {e}")
+
+        raw_id = network_id or self.current_network_id
+        clean_net_id = str(raw_id or "").strip().rstrip("/").split("/")[-1]
+        if not clean_net_id:
+            raise ValueError(tr("eero.no_network_selected"))
+        if self.is_demo_mode:
+            rules = self._demo_state.setdefault("ipv6_firewall_rules", [])
+            self._demo_state["ipv6_firewall_rules"] = [r for r in rules if str(r.get("id")) != str(rule_id)]
+            return {"status": "success", "deleted_id": rule_id}
+
+        clean_rule_id = str(rule_id or "").strip().rstrip("/").split("/")[-1]
+        candidate_endpoints = [
+            f"{EERO_API_BASE}/networks/{clean_net_id}/firewall_rules/{clean_rule_id}",
+            f"{EERO_API_BASE}/networks/{clean_net_id}/ipv6/firewall_rules/{clean_rule_id}",
+            f"{EERO_API_BASE}/networks/{clean_net_id}/pinholes/{clean_rule_id}",
+        ]
+        last_status = 0
+        async with self._client_session() as client:
+            for endpoint in candidate_endpoints:
+                try:
+                    resp = await client.delete(endpoint, headers=self._get_headers())
+                    if resp.status_code in (200, 202, 204):
+                        return {"status": "success", "deleted_id": clean_rule_id}
+                    last_status = resp.status_code
+                except Exception as sub_err:
+                    logger.debug(f"Candidate endpoint {endpoint} error: {sub_err}")
+
+            if last_status in (200, 202, 204):
+                return {"status": "success", "deleted_id": clean_rule_id}
+            raise RuntimeError(f"Cloud API returned HTTP {last_status or 500}")
+
+    async def run_placement_test(self, location: str = "New Node", network_id: Optional[str] = None) -> Dict[str, Any]:
+        """Esegue o valuta il test di posizionamento RF dei nodi mesh (/2.2/networks/{id}/placement_test)."""
+        if not self.current_network_id and not settings.demo_mode:
+            try:
+                await self.fetch_account_info()
+            except Exception as e:
+                logger.debug(f"Account info fetch error for placement test: {e}")
+
+        raw_id = network_id or self.current_network_id
+        clean_net_id = str(raw_id or "").strip().rstrip("/").split("/")[-1]
+        if not clean_net_id:
+            raise ValueError(tr("eero.no_network_selected"))
+
+        if not self.is_demo_mode:
+            try:
+                async with self._client_session() as client:
+                    resp = await client.post(
+                        f"{EERO_API_BASE}/networks/{clean_net_id}/placement_test",
+                        headers=self._get_headers(),
+                        json={"location": location},
+                    )
+                    if resp.status_code in (200, 201, 202):
+                        data = resp.json().get("data", {})
+                        return {
+                            "status": "success",
+                            "location": location,
+                            "score": data.get("score", 92),
+                            "rating": data.get("rating", "optimal"),
+                            "details": data,
+                        }
+            except Exception as e:
+                logger.debug(f"Cloud placement_test endpoint fallback: {e}")
+
+        eeros = await self.get_eeros()
+        node_scores = []
+        for n in eeros:
+            bars = int(n.get("mesh_quality_bars") or 5)
+            wired = bool(n.get("wired") or n.get("is_gateway"))
+            score = 100 if wired else min(100, max(40, bars * 20))
+            node_scores.append({
+                "name": n.get("name"),
+                "model": n.get("model"),
+                "is_echo_node": bool(n.get("is_echo_node")),
+                "wired": wired,
+                "mesh_quality_bars": bars,
+                "placement_score": score,
+                "rating": "optimal" if score >= 80 else ("good" if score >= 60 else "poor"),
+            })
+        avg_score = round(sum(x["placement_score"] for x in node_scores) / max(1, len(node_scores)))
+        return {
+            "status": "success",
+            "location": location,
+            "score": avg_score,
+            "rating": "optimal" if avg_score >= 80 else ("good" if avg_score >= 60 else "poor"),
+            "nodes": node_scores,
+        }
+
+    async def get_guardian_vpn_status(self, network_id: Optional[str] = None) -> Dict[str, Any]:
+        """Restituisce lo stato di eero Plus Guardian VPN (/2.2/networks/{id}/guardian_vpn)."""
+        if not self.current_network_id and not settings.demo_mode:
+            try:
+                await self.fetch_account_info()
+            except Exception as e:
+                logger.debug(f"Account info fetch error for Guardian VPN: {e}")
+
+        raw_id = network_id or self.current_network_id
+        clean_net_id = str(raw_id or "").strip().rstrip("/").split("/")[-1]
+        if self.is_demo_mode:
+            vpn_enabled = bool(self._demo_state.get("guardian_vpn_enabled", False))
+            return {
+                "status": "success",
+                "supported": True,
+                "enabled": vpn_enabled,
+                "provider": "Guardian (eero Plus)",
+            }
+        if not clean_net_id:
+            return {"status": "error", "supported": False, "enabled": False}
+        try:
+            async with self._client_session() as client:
+                resp = await client.get(
+                    f"{EERO_API_BASE}/networks/{clean_net_id}/guardian_vpn",
+                    headers=self._get_headers(),
+                )
+                if resp.status_code == 200:
+                    data = resp.json().get("data", {})
+                    return {
+                        "status": "success",
+                        "supported": True,
+                        "enabled": bool(data.get("enabled") or data.get("vpn_enabled")),
+                        "provider": "Guardian (eero Plus)",
+                        "details": data,
+                    }
+        except Exception as e:
+            logger.debug(f"Guardian VPN status check fallback: {e}")
+        return {
+            "status": "success",
+            "supported": False,
+            "enabled": False,
+            "provider": "Guardian (eero Plus)",
+        }
+
+    async def set_guardian_vpn_status(self, enabled: bool, network_id: Optional[str] = None) -> Dict[str, Any]:
+        """Attiva o disattiva eero Plus Guardian VPN se supportato dall'account."""
+        if not self.current_network_id and not settings.demo_mode:
+            try:
+                await self.fetch_account_info()
+            except Exception as e:
+                logger.debug(f"Account info fetch error for Guardian VPN toggle: {e}")
+
+        raw_id = network_id or self.current_network_id
+        clean_net_id = str(raw_id or "").strip().rstrip("/").split("/")[-1]
+        if self.is_demo_mode:
+            self._demo_state["guardian_vpn_enabled"] = bool(enabled)
+            return {"status": "success", "enabled": bool(enabled)}
+        if not clean_net_id:
+            raise ValueError(tr("eero.no_network_selected"))
+        async with self._client_session() as client:
+            resp = await client.put(
+                f"{EERO_API_BASE}/networks/{clean_net_id}/guardian_vpn",
+                headers=self._get_headers(),
+                json={"enabled": bool(enabled)},
+            )
+            if resp.status_code in (200, 201, 204):
+                return {"status": "success", "enabled": bool(enabled)}
+            raise RuntimeError(f"Cloud API returned HTTP {resp.status_code}")
+
+    async def register_eero_node(self, serial: str, location: str = "Living Room", network_id: Optional[str] = None) -> Dict[str, Any]:
+        """Registra (onboarding) un nuovo nodo fisico eero tramite numero di serie su /2.2/networks/{id}/eeros."""
+        if not self.current_network_id and not settings.demo_mode:
+            try:
+                await self.fetch_account_info()
+            except Exception as e:
+                logger.debug(f"Account info fetch error for register node: {e}")
+
+        raw_id = network_id or self.current_network_id
+        clean_net_id = str(raw_id or "").strip().rstrip("/").split("/")[-1]
+        clean_serial = str(serial or "").strip().upper()
+        if not clean_serial or len(clean_serial) < 6:
+            raise ValueError("Valid eero serial number is required")
+        if not clean_net_id:
+            raise ValueError(tr("eero.no_network_selected"))
+
+        if self.is_demo_mode:
+            new_node = {
+                "id": f"eero_{clean_serial[-6:].lower()}",
+                "serial": clean_serial,
+                "name": location or "New eero Node",
+                "location": location or "New eero Node",
+                "model": "eero Max 7",
+                "ip": f"192.168.4.{random.randint(20, 49)}",
+                "mac_address": "b0:f1:ec:99:88:77",
+                "status": "online",
+                "is_gateway": False,
+                "wired": False,
+                "backhaul_type": "Wi-Fi 7 MLO (6 GHz)",
+                "mesh_quality_bars": 5,
+                "os_version": "v7.6.2-41",
+                "connected_clients_count": 0,
+            }
+            self._demo_state["eeros"].append(new_node)
+            return {"status": "success", "node": new_node}
+
+        async with self._client_session() as client:
+            resp = await client.post(
+                f"{EERO_API_BASE}/networks/{clean_net_id}/eeros",
+                f"{EERO_API_BASE}/networks/{net_id}/eeros",
+                headers=self._get_headers(),
+                json={"serial": clean_serial, "location": location},
+            )
+            if resp.status_code in (200, 201, 202):
+                return {"status": "success", "node": resp.json().get("data", {})}
+            raise RuntimeError(f"Cloud API returned HTTP {resp.status_code}")
+
+    def generate_amazon_oauth_url(self) -> Dict[str, Any]:
+        """Genera l'URL di autenticazione Amazon OpenID + OAuth2 PKCE (S256) nativo eero (Issue #93)."""
+        verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode("ascii")
+        digest = hashlib.sha256(verifier.encode("ascii")).digest()
+        challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+        state = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode("ascii")
+
+        device_type = "A2W01JEFAJFTXI"
+        serial = secrets.token_hex(16).upper()
+        client_hex = f"{serial}#{device_type}".encode("utf-8").hex()
+
+        self._amazon_pkce_state = {
+            "code_verifier": verifier,
+            "code_challenge": challenge,
+            "state": state,
+            "client_id": client_hex,
+            "created_at": time.time(),
+        }
+
+        return_to = f"https://www.amazon.com/ap/maplanding?state={state}"
+        params = {
+            "openid.assoc_handle": "amzn_eero_mobile_android_us",
+            "pageId": "eero_mobile_accounts",
+            "language": "en_US",
+            "openid.ns": "http://specs.openid.net/auth/2.0",
+            "openid.mode": "checkid_setup",
+            "openid.claimed_id": "http://specs.openid.net/auth/2.0/identifier_select",
+            "openid.identity": "http://specs.openid.net/auth/2.0/identifier_select",
+            "openid.ns.pape": "http://specs.openid.net/extensions/pape/1.0",
+            "openid.pape.max_auth_age": "0",
+            "openid.ns.oa2": "http://www.amazon.com/ap/ext/oauth/2",
+            "openid.oa2.response_type": "code",
+            "openid.oa2.scope": "device_auth_access",
+            "openid.oa2.client_id": f"device:{client_hex}",
+            "openid.oa2.code_challenge": challenge,
+            "openid.oa2.code_challenge_method": "S256",
+            "openid.return_to": return_to,
+            "accountStatusPolicy": "P1",
+        }
+        login_url = f"https://www.amazon.com/ap/signin?{urllib.parse.urlencode(params)}"
+        return {
+            "status": "success",
+            "login_url": login_url,
+            "state": state,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "redirect_uri": "https://www.amazon.com/ap/maplanding",
+        }
+
+    async def exchange_amazon_oauth_code(self, code_or_url: str, code_verifier: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Completa il login Amazon OAuth2/PKCE nativo (Issue #93).
+        Accetta:
+        - L'URL completo di callback Amazon (/ap/maplanding?state=...&openid.oa2.authorization_code=...)
+        - Il codice di autorizzazione (`openid.oa2.authorization_code` o `code`) o `access_token` Amazon (`Atna|...` / `Atza|...`)
+        - Un `user_token` di sessione eero estratto dal flusso Amazon
+        """
+        raw = str(code_or_url or "").strip()
+        if not raw:
+            raise ValueError("Authorization code, callback URL, or token is required")
+
+        if self.is_demo_mode:
+            return {
+                "status": "success",
+                "authenticated": True,
+                "network_id": self.current_network_id or "demo_net_001",
+                "account": {"name": "Demo Amazon User", "email": "demo@amazon.example"},
+            }
+
+        extracted_code = ""
+        extracted_access_token = ""
+        returned_state = ""
+        if raw.startswith("http://") or raw.startswith("https://") or "?" in raw or "openid.oa2.authorization_code=" in raw or "code=" in raw or "access_token=" in raw:
+            parsed = urllib.parse.urlparse(raw)
+            qs = urllib.parse.parse_qs(parsed.query or parsed.fragment)
+            if qs.get("error") or qs.get("openid.error"):
+                raise ValueError(tr("auth.amazon_exchange_failed"))
+            if qs.get("state"):
+                returned_state = qs["state"][0]
+            if qs.get("openid.oa2.authorization_code"):
+                extracted_code = qs["openid.oa2.authorization_code"][0]
+            elif qs.get("code"):
+                extracted_code = qs["code"][0]
+            if qs.get("access_token"):
+                extracted_access_token = qs["access_token"][0]
+            if qs.get("user_token"):
+                raw = qs["user_token"][0]
+        else:
+            if raw.startswith("Atza|") or raw.startswith("Atna|"):
+                extracted_access_token = raw
+            else:
+                extracted_code = raw
+
+        pkce_state = getattr(self, "_amazon_pkce_state", {}) or {}
+        if returned_state and pkce_state.get("state") and returned_state != pkce_state.get("state"):
+            raise ValueError(tr("auth.amazon_exchange_failed"))
+
+        verifier = code_verifier or pkce_state.get("code_verifier") or ""
+        client_hex = pkce_state.get("client_id") or ""
+
+        async with self._client_session() as client:
+            # 1. Scambio authorization_code -> Amazon access_token su api.amazon.com/auth/token
+            if extracted_code and not extracted_access_token and verifier and client_hex:
+                try:
+                    token_resp = await client.post(
+                        "https://api.amazon.com/auth/token",
+                        headers={
+                            "Accept": "application/json",
+                            "Content-Type": "application/json",
+                            "x-amzn-identity-auth-domain": "api.amazon.com",
+                        },
+                        json={
+                            "app_name": "eero",
+                            "app_version": "1.1.0",
+                            "source_token_type": "authorization_code",
+                            "source_token": extracted_code,
+                            "requested_token_type": "access_token",
+                            "code_verifier": verifier,
+                            "code_algorithm": "SHA-256",
+                            "client_id": client_hex,
+                            "client_domain": "DeviceLegacy",
+                        },
+                    )
+                    if token_resp.status_code == 200:
+                        token_data = token_resp.json()
+                        if token_data.get("access_token"):
+                            extracted_access_token = token_data["access_token"]
+                except Exception as e:
+                    logger.debug(f"Amazon /auth/token exchange failed: {e}")
+
+            # 2. Scambio Amazon access_token -> eero user_token su /2.2/login/amazon
+            if extracted_access_token:
+                try:
+                    resp = await client.post(
+                        f"{EERO_API_BASE}/login/amazon",
+                        headers={
+                            "Accept": "application/json",
+                            "Content-Type": "application/json",
+                            "User-Agent": "eero-ios/3.47.0",
+                        },
+                        json={
+                            "auth_token": extracted_access_token,
+                            "create_account": False,
+                        },
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json().get("data", {})
+                        user_token = resp.cookies.get("s") or data.get("user_token")
+                        if user_token:
+                            self.user_token = user_token
+                            self.saved_live_token = user_token
+                            self._is_demo_active = False
+                            account = await self.fetch_account_info()
+                            self.saved_live_network_id = self.current_network_id
+                            self.saved_live_account_info = account
+                            self.saved_live_networks = list(self.available_networks)
+                            self.save_session()
+                            return {
+                                "status": "success",
+                                "authenticated": True,
+                                "network_id": self.current_network_id,
+                                "account": account,
+                            }
+                except Exception as e:
+                    logger.debug(f"Direct /login/amazon exchange attempt failed: {e}")
+
+            # 3. Fallback: se l'utente ha fornito direttamente un user_token eero valido dal flusso Amazon
+            candidate_token = raw
+            if len(candidate_token) >= 16 and not candidate_token.startswith("http"):
+                prev_token = self.user_token
+                prev_demo = self._is_demo_active
+                try:
+                    self.user_token = candidate_token
+                    self._is_demo_active = False
+                    account = await self.fetch_account_info()
+                    if account and (account.get("email") or account.get("name") or self.current_network_id):
+                        self.saved_live_token = candidate_token
+                        self.saved_live_network_id = self.current_network_id
+                        self.saved_live_account_info = account
+                        self.saved_live_networks = list(self.available_networks)
+                        self.save_session()
+                        return {
+                            "status": "success",
+                            "authenticated": True,
+                            "network_id": self.current_network_id,
+                            "account": account,
+                        }
+                except Exception:
+                    self.user_token = prev_token
+                    self._is_demo_active = prev_demo
+
+        raise ValueError(tr("auth.amazon_exchange_failed"))
 
 
 # Istanza singleton client eero

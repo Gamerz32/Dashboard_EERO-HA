@@ -11,6 +11,9 @@ from app.services.eero_client import eero_client
 
 logger = logging.getLogger(__name__)
 
+# Home Assistant device_tracker entities published per cycle (Issue #92)
+MAX_TRACKED_DEVICES = 1000
+
 # Check if aiomqtt is available
 try:
     import aiomqtt
@@ -37,13 +40,16 @@ class MQTTService:
         self._ha_prefix: str = settings.mqtt_ha_discovery_prefix
         self._discovery_enabled: bool = settings.mqtt_discovery_enabled
         self._publish_interval: int = settings.mqtt_publish_interval
+        self._live_interval: int = settings.mqtt_live_interval
 
         self._connected: bool = False
         self._task: Optional[asyncio.Task] = None
         self._stop_event = asyncio.Event()
         self._discovery_published: bool = False
-        self._published_tracker_configs: Set[str] = set()
+        self._published_tracker_configs: Dict[str, str] = {}
+        self._tracker_cap_logged = False
         self._tracker_last_state: Dict[str, str] = {}
+        self._stale_device_counter: Dict[str, int] = {}
         self._stats: Dict[str, Any] = {
             "messages_published": 0,
             "discovery_topics_published": 0,
@@ -79,6 +85,7 @@ class MQTTService:
             self._ha_prefix = all_s.get("mqtt_ha_discovery_prefix", settings.mqtt_ha_discovery_prefix)
             self._discovery_enabled = all_s.get("mqtt_discovery_enabled", str(settings.mqtt_discovery_enabled)).lower() in ("true", "1", "yes")
             self._publish_interval = int(all_s.get("mqtt_publish_interval", settings.mqtt_publish_interval))
+            self._live_interval = int(all_s.get("mqtt_live_interval", settings.mqtt_live_interval))
         except Exception as e:
             logger.debug(f"Unable to load MQTT settings from db: {e}")
 
@@ -96,6 +103,7 @@ class MQTTService:
             "ha_discovery_prefix": self._ha_prefix,
             "discovery_enabled": self._discovery_enabled,
             "publish_interval": self._publish_interval,
+            "live_interval": self._live_interval,
             "stats": self._stats,
         }
 
@@ -199,6 +207,11 @@ class MQTTService:
             self._publish_interval = max(5, int(config_data["publish_interval"]))
             await db_service.set_setting("mqtt_publish_interval", str(self._publish_interval))
 
+        if "live_interval" in config_data and config_data["live_interval"] is not None:
+            raw_live = int(config_data["live_interval"])
+            self._live_interval = 0 if raw_live <= 0 else max(2, raw_live)
+            await db_service.set_setting("mqtt_live_interval", str(self._live_interval))
+
         # Restart worker if running
         await self.stop()
         if self._enabled:
@@ -232,7 +245,7 @@ class MQTTService:
                     "name": "eero WAN Download",
                     "unique_id": "eero_wan_download_speed",
                     "state_topic": f"{base}/sensor/wan_download/state",
-                    "unit_of_measurement": "Mbps",
+                    "unit_of_measurement": "Mbit/s",
                     "device_class": "data_rate",
                     "state_class": "measurement",
                     "icon": "mdi:download-network",
@@ -246,7 +259,7 @@ class MQTTService:
                     "name": "eero WAN Upload",
                     "unique_id": "eero_wan_upload_speed",
                     "state_topic": f"{base}/sensor/wan_upload/state",
-                    "unit_of_measurement": "Mbps",
+                    "unit_of_measurement": "Mbit/s",
                     "device_class": "data_rate",
                     "state_class": "measurement",
                     "icon": "mdi:upload-network",
@@ -355,18 +368,52 @@ class MQTTService:
         self._discovery_published = True
         log_event(logger, logging.INFO, "log_ops.mqtt_discovery_published", count=len(payloads))
 
+    @staticmethod
+    def _compute_live_metrics(state: Dict[str, Any]) -> Dict[str, Any]:
+        """Extracts live WAN throughput and connected client count from cached state."""
+        devices = state.get("devices", [])
+        connected_devs = [d for d in devices if d.get("connected")]
+        total_dl = round(sum(float(d.get("download_rate_mbps", 0)) for d in connected_devs), 2)
+        total_ul = round(sum(float(d.get("upload_rate_mbps", 0)) for d in connected_devs), 2)
+        return {
+            "devices": devices,
+            "connected_devs": connected_devs,
+            "connected_count": len(connected_devs),
+            "total_dl": total_dl,
+            "total_ul": total_ul,
+        }
+
+    async def publish_live_telemetry(self, client: Any, telemetry_data: Optional[Dict[str, Any]] = None):
+        """Publishes only fast-changing live WAN throughput & online client count (Issue #104)."""
+        from app.services.poller import background_poller
+
+        state = telemetry_data or background_poller.get_cached_state()
+        live = self._compute_live_metrics(state)
+        base = self._base_topic
+
+        await self._publish_message(client, f"{base}/sensor/wan_download/state", live["total_dl"])
+        await self._publish_message(client, f"{base}/sensor/wan_upload/state", live["total_ul"])
+        await self._publish_message(client, f"{base}/sensor/clients_count/state", live["connected_count"])
+        await self._publish_message(client, f"{base}/live", {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "download_mbps": live["total_dl"],
+            "upload_mbps": live["total_ul"],
+            "connected_clients": live["connected_count"],
+        }, retain=False)
+
     async def publish_telemetry(self, client: Any, telemetry_data: Optional[Dict[str, Any]] = None):
         """Publishes current network telemetry and device tracker states."""
         from app.services.poller import background_poller
         from app.services.eero_client import eero_client
 
         state = telemetry_data or background_poller.get_cached_state()
-        devices = state.get("devices", [])
-        connected_devs = [d for d in devices if d.get("connected")]
-        
+        live = self._compute_live_metrics(state)
+        devices = live["devices"]
+        connected_devs = live["connected_devs"]
+        total_dl = live["total_dl"]
+        total_ul = live["total_ul"]
+
         # Calculate speeds & health
-        total_dl = sum(float(d.get("download_rate_mbps", 0)) for d in connected_devs)
-        total_ul = sum(float(d.get("upload_rate_mbps", 0)) for d in connected_devs)
         health = state.get("health_score", 100)
         nodes = state.get("eeros", [])
         nodes_online = sum(1 for n in nodes if n.get("status") in ("online", "active")) if nodes else 1
@@ -377,8 +424,8 @@ class MQTTService:
         base = self._base_topic
 
         # Publish sensor states
-        await self._publish_message(client, f"{base}/sensor/wan_download/state", round(total_dl, 2))
-        await self._publish_message(client, f"{base}/sensor/wan_upload/state", round(total_ul, 2))
+        await self._publish_message(client, f"{base}/sensor/wan_download/state", total_dl)
+        await self._publish_message(client, f"{base}/sensor/wan_upload/state", total_ul)
         await self._publish_message(client, f"{base}/sensor/health_score/state", health)
         await self._publish_message(client, f"{base}/sensor/clients_count/state", len(connected_devs))
         await self._publish_message(client, f"{base}/sensor/nodes_online/state", max(1, nodes_online))
@@ -389,8 +436,8 @@ class MQTTService:
         # Full state payload
         full_payload = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "download_mbps": round(total_dl, 2),
-            "upload_mbps": round(total_ul, 2),
+            "download_mbps": total_dl,
+            "upload_mbps": total_ul,
             "health_score": health,
             "connected_clients": len(connected_devs),
             "mesh_nodes_online": nodes_online,
@@ -400,7 +447,10 @@ class MQTTService:
 
         # Device Trackers for Home Assistant (Issue #92)
         if self._discovery_enabled:
-            target_devices = devices[:250] if len(devices) > 250 else devices
+            target_devices = devices[:MAX_TRACKED_DEVICES] if len(devices) > MAX_TRACKED_DEVICES else devices
+            if len(devices) > MAX_TRACKED_DEVICES and not self._tracker_cap_logged:
+                self._tracker_cap_logged = True
+                logger.warning("MQTT device trackers limited to %d of %d devices", MAX_TRACKED_DEVICES, len(devices))
             current_cycle_macs = set()
 
             for idx, dev in enumerate(target_devices):
@@ -412,12 +462,29 @@ class MQTTService:
                 hostname = dev.get("hostname") or dev.get("nickname") or f"eero_device_{mac[-4:]}"
                 is_connected = bool(dev.get("connected"))
 
+                # Dispositivi Amazon Echo "eero Built-in": se il dispositivo funge da nodo mesh attivo ed è online,
+                # il suo stato di presenza deve essere 'home' (Issue #96)
+                if not is_connected and (dev.get("is_echo_node") or dev.get("is_proxied_node")):
+                    is_connected = True
+                elif not is_connected and nodes:
+                    dev_name_clean = hostname.strip().lower()
+                    dev_ip_clean = str(dev.get("ip") or "").strip()
+                    matching_node = next((n for n in nodes if (
+                        n.get("status") in ("online", "active") and (
+                            (mac and str(n.get("mac_address") or "").replace(":", "").lower() == mac)
+                            or (dev_ip_clean and str(n.get("ip") or "").strip() == dev_ip_clean)
+                            or (dev_name_clean and str(n.get("name") or n.get("location") or "").strip().lower() == dev_name_clean)
+                        )
+                    )), None)
+                    if matching_node:
+                        is_connected = True
+
                 tracker_config_topic = f"{self._ha_prefix}/device_tracker/{base}_{mac}/config"
                 tracker_state_topic = f"{base}/device/{mac}/state"
                 tracker_attr_topic = f"{base}/device/{mac}/attributes"
 
-                # 1. Pubblica configurazione discovery (retain=True) solo al primo rilevamento per questo MAC
-                if mac not in self._published_tracker_configs:
+                # 1. Pubblica configurazione discovery (retain=True) al primo rilevamento o se il nome del dispositivo è cambiato (Issue #92 & Issue #103)
+                if self._published_tracker_configs.get(mac) != hostname:
                     cfg = {
                         "name": hostname,
                         "unique_id": f"eero_tracker_{mac}",
@@ -430,33 +497,56 @@ class MQTTService:
                         "device": self._get_device_dict()
                     }
                     await self._publish_message(client, tracker_config_topic, cfg, retain=True)
-                    self._published_tracker_configs.add(mac)
+                    self._published_tracker_configs[mac] = hostname
 
                 # 2. Stato presenza: 'home' se connesso, 'not_home' se disconnesso/offline
                 state_val = "home" if is_connected else "not_home"
                 await self._publish_message(client, tracker_state_topic, state_val, retain=False)
                 self._tracker_last_state[mac] = state_val
 
-                # 3. Attributi dettagliati dispositivo
+                # 3. Attributi dettagliati dispositivo (Issue #101: last_seen_connected)
                 await self._publish_message(client, tracker_attr_topic, {
                     "ip": dev.get("ip"),
                     "mac": dev.get("mac"),
                     "connected": is_connected,
                     "connected_eero": dev.get("connected_eero_name", "Gateway") if is_connected else "None",
                     "wireless": dev.get("wireless", True),
-                    "band": dev.get("wireless_band", "5 GHz") if is_connected else "None"
+                    "band": dev.get("wireless_band", "5 GHz") if is_connected else "None",
+                    "last_seen_connected": dev.get("last_active"),
                 }, retain=False)
 
                 # Pacing delicato ogni 10 dispositivi per proteggere broker con risorse limitate
                 if (idx + 1) % 10 == 0:
                     await asyncio.sleep(0.005)
 
-            # 4. Dispositivi rimossi o non presenti nel ciclo corrente: se prima erano 'home', invia 'not_home'
-            stale_macs = set(self._tracker_last_state.keys()) - current_cycle_macs
-            for stale_mac in stale_macs:
-                if self._tracker_last_state.get(stale_mac) != "not_home":
-                    await self._publish_message(client, f"{base}/device/{stale_mac}/state", "not_home", retain=False)
-                    self._tracker_last_state[stale_mac] = "not_home"
+            # Reset contatore assenza per dispositivi confermati presenti in questo ciclo
+            for mac in current_cycle_macs:
+                self._stale_device_counter.pop(mac, None)
+
+            # 4. Dispositivi rimossi o non presenti nel ciclo corrente (Issue #92 & Issue #128)
+            # Solo se la rete ha restituito dispositivi validi (protegge da glitch API o network drop transitori)
+            if current_cycle_macs:
+                stale_macs = set(self._published_tracker_configs.keys()) - current_cycle_macs
+                for stale_mac in stale_macs:
+                    count = self._stale_device_counter.get(stale_mac, 0) + 1
+                    self._stale_device_counter[stale_mac] = count
+
+                    if count == 1:
+                        # 1° ciclo di assenza: imposta tempestivamente lo stato su 'not_home'
+                        if self._tracker_last_state.get(stale_mac) != "not_home":
+                            await self._publish_message(client, f"{base}/device/{stale_mac}/state", "not_home", retain=False)
+                            self._tracker_last_state[stale_mac] = "not_home"
+                    elif count >= 2:
+                        # 2+ cicli consecutivi di assenza completa: dispositivo dimenticato/rimosso da eero (Issue #128)
+                        # Invia payload vuoto con retain=True sul discovery topic per eliminarlo da Home Assistant
+                        tracker_config_topic = f"{self._ha_prefix}/device_tracker/{base}_{stale_mac}/config"
+                        await self._publish_message(client, tracker_config_topic, "", retain=True)
+                        await self._publish_message(client, f"{base}/device/{stale_mac}/state", "", retain=False)
+                        await self._publish_message(client, f"{base}/device/{stale_mac}/attributes", "", retain=False)
+                        self._published_tracker_configs.pop(stale_mac, None)
+                        self._tracker_last_state.pop(stale_mac, None)
+                        self._stale_device_counter.pop(stale_mac, None)
+                        logger.info("Purged gone-away MQTT device tracker for %s from Home Assistant", stale_mac)
 
     async def _worker_loop(self):
         """Background asynchronous MQTT client loop with auto-reconnect."""
@@ -506,10 +596,18 @@ class MQTTService:
                     # Publish Home Assistant Discovery
                     await self.publish_discovery_configs(client)
 
-                    # Periodic Telemetry Publishing
+                    # Periodic Telemetry Publishing (with optional high-frequency live loop)
+                    last_full_publish = 0.0
+                    loop = asyncio.get_running_loop()
                     while not self._stop_event.is_set():
-                        await self.publish_telemetry(client)
-                        await asyncio.sleep(self._publish_interval)
+                        now = loop.time()
+                        use_live = 0 < self._live_interval < self._publish_interval
+                        if not use_live or (now - last_full_publish) >= self._publish_interval:
+                            await self.publish_telemetry(client)
+                            last_full_publish = now
+                        else:
+                            await self.publish_live_telemetry(client)
+                        await asyncio.sleep(self._live_interval if use_live else self._publish_interval)
 
             except asyncio.CancelledError:
                 break

@@ -1,4 +1,4 @@
-# eero Custom Dashboard & Mesh Management Suite 🚀
+﻿# eero Custom Dashboard & Mesh Management Suite 🚀
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Enrico%20Flammini-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/EnricoFlammini)
@@ -6,7 +6,7 @@
 [![Multi-Arch](https://img.shields.io/badge/arch-amd64%20%7C%20arm64-blue?logo=docker)](#)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com)
-[![i18n](https://img.shields.io/badge/i18n-IT%20%7C%20EN-purple.svg)](#)
+[![i18n](https://img.shields.io/badge/i18n-9%20Languages%20(IT%2C%20EN%2C%20FR%2C%20ES%2C%20DE%2C%20NL%2C%20PT%2C%20PL%2C%20EL)-purple.svg)](#)
 [![AI-Assisted](https://img.shields.io/badge/AI--Assisted-Open%20Source-8A2BE2.svg)](#-acknowledgements--ai-assistance)
 
 > **Language / Lingua:** [🇬🇧 English](#english) | [🇮🇹 Italiano](#italiano)
@@ -50,6 +50,31 @@ Self-hosted, containerized web dashboard and management suite for **Amazon eero*
 
 ## 🌟 Key Features
 
+* **🌐 Public WAN IP, Double-NAT / CGNAT Detection, Bridge DNS Cleanup, Maintenance Overlay & Stale Cookie Resilience (v1.7.0 - Issues #115, #117, PR #139, PR #140, PR #146, PR #148):**
+  - **True External WAN IP & Bridge DNS Suppression (#115, #146):** Automatic multi-provider HTTPS lookup (`GET /api/network/public-ip`, `PUBLIC_IP_LOOKUP=true`, cached 30 min) with per-network `eero_cloud` resolution and `lookup_error` diagnostics displaying the real public IPv4 address whenever it differs from eero's reported WAN IP (Double NAT RFC 1918, CGNAT `100.64.0.0/10`, or `null` WAN IP in Bridge Mode without fake `0.0.0.0` placeholders), while suppressing stale `dns.custom` servers in Bridge Mode and Automatic DNS mode.
+  - **Startup & SQLite Repair Overlay + Stale Session Guard (#117, #148):** Reactive maintenance screen (`maintenance` state in `/api/health`) with auto-reload once ready, plus automatic Bearer token propagation on all same-origin `/api/` requests and stale `session_token` cookie cleanup so expired browser cookies never cause blank device views.
+* **📊 Client-Side Traffic Direction, 24h `counter_delta()` Top Hogs & Counter Jitter Guard (v1.7.0 - Issues #133, #136, #144, #151, PR #137):**
+  - **Client-Perspective Download / Upload & 24h Delta Ranking (#144, #151):** Maps eero client counters consistently (`rx_bytes` to client **Download** `download_bytes`, `tx_bytes` to client **Upload** `upload_bytes`) across real-time poller throughput, Top Bandwidth Hogs, Devices table/cards/sorting, and usage history summaries; walks 24h (`daily`) raw samples chronologically with `counter_delta()` using normalized ISO/SQLite timestamps, ranks and limits by period delta instead of lifetime counters, and filters `< 1 KB` idle devices on `/api/network/top-hogs`.
+  - **Counter Jitter Resilience & Friendly Names (#133, #136):** Enriches Top Bandwidth Hogs with custom nicknames and treats only genuine large counter drops as hardware resets, preventing telemetry jitter spikes.
+* **🌟 Simplified Basic Dashboard & Granular RBAC Permissions (v1.7.0):**
+  - **Instant View Switcher:** Reactive toggle in the Overview header between the comprehensive **Advanced View** and a clean **Basic View** tailored for non-technical users, persisted in `localStorage` (defaulting to Basic View for Viewer roles).
+  - **De-cluttered Essential Cards:** Streamlined WAN Status, Mesh Nodes count with visual health dots, Connected Clients, and Last Speed Test without technical distractions (hidden WAN/LAN IPs, subnets, DNS servers, and firmware OS).
+  - **Large High-Definition Mesh Node Cards:** Enlarged 80×80 px official hardware images (`w-20 h-20`), dedicated Gateway / Echo Built-in badges, and hidden reboot controls.
+  - **Interactive Quick Links:** Clickable WAN tile (opens Network Health modal) and Connected Clients tile / node client counters (opens Devices filtered by active status or node).
+  - **Granular RBAC Permissions:** Added `action_toggle_demo` and `action_change_language` to the local user authorization catalog.
+* **🗂️ Devices Card View, Responsive Toolbar, Editable Details & Clickable Home Cards (v1.7.0 - PR #107, PR #138, Issue #142):**
+  - **List / Cards Toggle & Tablet Toolbar:** Compact 3–4 column live-animated device cards alongside the default table, responsive portrait/tablet toolbar keeping every control accessible, sidebar hover descriptions, 1Password-safe local login modal (`@mousedown.self`), clickable name/IP, inline profile assignment (`action_edit_devices`), icon-based category picker with Auto-detect reset, and immediate RAM cache refresh on save.
+  - **Richer Dashboard Cards & eero Product Images:** Clickable WAN Status (health bar + IPv6 badge), Primary Gateway (subnet, firmware, mesh node dots), Connected Clients (6/5/2.4 GHz + wired split), Last Speed Test (ping, bufferbloat grade, sparkline), and official eero product images next to each mesh node on Home.
+* **🔑 Native Amazon OAuth2 / PKCE Login (v1.7.0 - Issue #93):** Native OpenID/PKCE (`S256`) login flow via `device_auth_access` (`GET /api/auth/amazon/login-url`, `POST /api/auth/amazon/exchange`) with immediate localized 3-step instructions inside the login modal, alongside classic Email/SMS OTP.
+* **🔊 Amazon Echo "eero Built-in" Nodes & Bridge Mode Gateway Election (v1.7.0 - Issues #96, #105, #129, #135, PR #149, PR #150):**
+  - **Echo Built-in Extenders (#96, #135, #149, #150):** Automatic synthesis of virtual Amazon Echo extender nodes (`reconcile_echo_extender_nodes`) with `eero Built-in` badge, accurate standby/station resolution, persistent manual toggle (`🔊` `is_echo_builtin`) in Device Details with immediate Mesh Topology refresh on save (`fetchOverview`), Home Assistant presence tracker support (`home`), and hidden reboot button.
+  - **Bridge Mode Primary Gateway (#105, #129):** Prioritizes `is_primary_node=True` and `isPrimaryNode=True` alongside non-eero upstream WAN LLDP neighbors (`has_upstream_wan_lldp=True`) when `gateway=False` in Bridge Mode, resolving primary node election across all-wired setups.
+* **🛡️ Pi-hole v6 Read-Only Check, Custom Record Preservation, Custom/Split DNS & IPv4-First Resolver (v1.7.0 - Issues #98, #99, #132, #134):** Proactive Pi-hole v6 write-permission verification (`app_sudo` check for App Passwords), strict allowlist pruning preserving all manually created local DNS records and CNAMEs, single active IPv4 owner (`ip_owner`), IPv4-first (`AF_INET`) DNS cache ordering, native **Custom & Split DNS** resolver (`CUSTOM_DNS_SERVERS`, `CUSTOM_DNS_DOMAINS`), and preserved credentials unless a server URL changes.
+* **🏠 Home Assistant MQTT, Live Telemetry Interval & Multi-Notifier Controls (v1.7.0 - Issues #90, #100, #101, #103, #104, #128):** Standardized `Mbit/s` WAN discovery unit, optional high-frequency **Live WAN Telemetry Interval** (`MQTT_LIVE_INTERVAL` / `live_interval`), `last_seen_connected` tracker attribute, 1000-device tracker cap, instant MQTT discovery republish on rename, automatic cleanup of forgotten/removed devices ("gone-away") via retained empty discovery payloads, and complete UI panels for Telegram, Webhook, Discord, Pushover, and native Ntfy.
+* **🔒 Global `REQUIRE_LOCAL_AUTH` Enforcement & Security Hardening (v1.7.0 - GHSA-r5vj-jfjp-m88q):** Global `enforce_local_auth` middleware across all `/api/*` and `/metrics` routes when `REQUIRE_LOCAL_AUTH=true`, complete RBAC permission coverage across all endpoints, masked notification secrets (`••••••••`) on `GET /api/automations/notifications`, protocol-relative `//host` link blocking in Markdown, and trusted-proxy validation for `X-Forwarded-For`.
+* **🚀 Multi-Gigabit (> 2 Gbps) WAN Speed Test Persistence & Explicit `is_demo` Provenance (v1.7.0 - Issue #154):** Removed the hardcoded 2,000 Mbps ceiling and broad ISP string filters from `speedtest_service.py`, `poller.py`, and `db.py` (`purge_all_mock_data()`, history, stats, ISP SLA analytics, and CSV/JSON exports), introducing an explicit `is_demo` provenance column on `speedtests` with idempotent migration.
+* **🤖 AI Diagnostics, IPv6 Firewall, Placement Test, Guardian VPN & 9 Languages (v1.7.0 - Issues #86, #90, #102):** Streaming eero AI Diagnostic Assistant, Band Steering pre-check, IPv6 Firewall management, RF Placement Test, Guardian VPN toggle, serial node registration, 3-state theme selector (**Light / Dark / System** with native `<meta name="color-scheme" content="light dark">` + `colorScheme` sync), global `Ctrl+K` search, and 100% parity across 9 European languages (`en`, `it`, `fr`, `es`, `de`, `nl`, `pt`, `pl`, `el`).
+* **📶 Signal Quality Live Fallback, Initial Discovery Guard & Alpine Select Binding (v1.7.0 - Issues #110, #112, #113):** Robust dBm parser (`_parse_rssi_dbm` / `parse_rssi_int`) for string/float/nested RSSI values (`"-78 dBm"`), live wireless cache fallback in `/api/metrics/signal/overview` and `/api/metrics/signal/history`, `asyncio.Lock()` + Demo Mode isolation in the poller so the first authenticated login never triggers false *"New Device"* alert storms, and explicit `:selected` binding on dynamic `x-for` `<select>` options (Daily Digest schedule hour & Signal Historian device selector).
 * **🚀 Condensed Changelog & Interactive Update Decision Prompt (v1.6.2):**
   - **Dynamic Highlight Extraction:** Automated synthesis of local `changelog.md` or remote Docker Hub / GitHub Release notes into 4–8 clean, noise-free highlights via `extract_condensed_changelog` and dedicated REST endpoint `GET /api/system/update/changelog`.
   - **Actionable Update Proposal Banner:** An interactive Fluent card appears when a new version is detected (`v1.6.2 → vX.Y.Z`), showing key highlights with 3 direct options: *⚡ Proceed with Update* (1-click auto-install or copyable CLI command), *Full Release Notes & Details*, and *Remind me later* (session-based deferral via `sessionStorage`).
@@ -140,6 +165,8 @@ Self-hosted, containerized web dashboard and management suite for **Amazon eero*
 
 ## 🚀 Quick Start
 
+> **📦 Planned for v1.8.x (Beyond Docker):** Native **Linux** (`systemd` / `.deb` / `.rpm` / Proxmox LXC / Unraid / Synology in v1.8.2), **Home Assistant Add-on & PyPI (`pipx`)** (v1.8.3), and **Windows** (`.exe`) & **macOS** (`.dmg`) Desktop apps with system tray & WebView (v1.8.4) are scheduled on the [Roadmap](ROADMAP.md).
+
 ### Option A: 1-Line `docker run` (Recommended)
 
 Run instantly from **Docker Hub** without needing to clone or compile locally:
@@ -219,6 +246,10 @@ A ready-to-paste Compose template and setup guide tailored for Synology DSM 7.2+
 | `WEBHOOK_URL` | *(optional)* | HTTP POST endpoint that receives events as JSON |
 | `DAILY_DIGEST_HOUR` | `21` | Hour (0-23 in local timezone) for automated daily summary dispatch |
 | `EERO_NETWORK_ID` | *(empty)* | Specific eero network ID to monitor (useful for accounts with multiple networks or delegated access) |
+| `PUBLIC_IP_LOOKUP` | `true` | Look up the real external public IPv4 over HTTPS (cached 30 min) when eero reports a private/CGNAT WAN IP (`false` disables outbound lookup) |
+| `MQTT_LIVE_INTERVAL` | `0` | Optional high-frequency interval in seconds (`0` = disabled) to publish live WAN throughput & client count sensors on MQTT |
+| `CUSTOM_DNS_SERVERS` | *(empty)* | Comma-separated local DNS server IPs for resolving internal FQDNs inside the container |
+| `CUSTOM_DNS_DOMAINS` | *(empty)* | Domain-specific split-DNS rules (e.g. `*.casa.lan=192.168.4.13`) |
 | `CORS_ORIGINS` | *(empty)* | Comma-separated list of extra browser origins allowed to call the API (e.g. `http://homeassistant.local:8123`). Leave empty unless another web app must call the dashboard API from the browser. Write requests (POST/PUT/PATCH/DELETE) from any other web origin are rejected with 403; clients without an `Origin` header (curl, Home Assistant REST, scripts) are not affected. If a reverse proxy rewrites the `Host` header without setting `X-Forwarded-Host`, add the public dashboard URL here. `*` restores the old allow-all behaviour (not recommended). |
 
 ---
@@ -405,7 +436,7 @@ Open **http://localhost:8099**, sign in with the `ADMIN_USER` / `ADMIN_PASSWORD`
   ```
 * **Translations:** every user-visible string lives in `app/static/locales/<lang>.json` (frontend) and `app/i18n_locales/<lang>/*.json` (backend). Add a key to every language in `SUPPORTED_LANGUAGES`; the test suite checks key parity.
 * **Manual & changelog:** the in-app manual sections live in `app/i18n_locales/<lang>/manual/<NN>_<slug>.md` (front matter `id`/`title`/`icon`/`summary` + Markdown body) and the release summary in `app/i18n_locales/<lang>/changelog_summary.md`; a missing file falls back to the English one.
-* **`DASHBOARD_LANG`** accepts any code in `SUPPORTED_LANGUAGES` (`app/i18n.py`, currently `en`, `it`).
+* **`DASHBOARD_LANG`** accepts any code in `SUPPORTED_LANGUAGES` (`app/i18n.py`: `en`, `it`, `fr`, `es`, `de`, `nl`, `pt`, `pl`, `el`).
 
 ### Adding a language
 
@@ -434,16 +465,23 @@ A heartfelt thank you to the open-source contributors and community members whos
 * **[@jpatchMC](https://github.com/jpatchMC):** Multi-DNS Sync, Intelligent Address Pruning, dual-stack IPv6 discovery & instant search (#43), Reverse Client Enrichment IPv6 ULA (#57, #65), and 100% Offline-First Local Asset Bundling (#58).
 * **[@carbones73](https://github.com/carbones73):** Security hardening (4 GHSA Advisories: CORS/CSRF middleware, Wi-Fi password masking, API docs access toggle & `0600` permissions on `session.json`), strict hardware telemetry without synthetic fallbacks, 5 GHz UNII-3 vs 6 GHz radio spectrum accuracy, and deterministic primary gateway election (#47–#53).
 * **[@Hatton920](https://github.com/Hatton920):** Interactive Network Health Score breakdown & penalty engine, PHY link speed metrics, rebooting vs offline node detection, and speedtest sanitization (#14, #15, #34, #35, #41).
-* **[@DannyFeliz](https://github.com/DannyFeliz):** Responsive UI layouts, frequency filters, "Recently Joined" device sorting, and emerald pulsing "NEW" badges (#60).
+* **[@DannyFeliz](https://github.com/DannyFeliz):** Responsive UI layouts, frequency filters, "Recently Joined" device sorting, emerald pulsing "NEW" badges (#60), and 1Password-safe local login modal fix (#142).
 * **[@WillFulmer](https://github.com/WillFulmer):** Universal Wi-Fi Alliance QR codes for open guest networks (`T:nopass`) (#63) and multi-channel Daily Digest delivery transparency (#64).
 * **[@jonmacdonald](https://github.com/jonmacdonald):** SQLite concurrency & lock contention resolution via write locks and 60s busy timeout (#62), and primary gateway switch reconciliation (#26).
+* **[@jimcampbell100](https://github.com/jimcampbell100):** Inspiration for Multi-Network Fleet Management (#22).
 * **[@stevehoek](https://github.com/stevehoek):** Multi-network switching, English localization of Telegram Daily Digest (#37, #38), and daily digest restart idempotency verification (#70).
-* **[@todddube](https://github.com/todddube):** Official Synology DSM 7.2+ Container Manager deployment guide and ready-to-paste Docker Compose template (#66), and configurable daily digest hour support (#70).
+* **[@todddube](https://github.com/todddube):** Devices Card View, editable details & official eero product images (#107), responsive Devices toolbar & sidebar enhancements (#138), startup/SQLite maintenance overlay (#139), public WAN IP & Double-NAT/CGNAT detection (#140, #146), stale session cookie & Bearer auth consistency fix (#148), Echo Built-in save refresh & static frontend method check (#149, #150), Synology DSM 7.2+ Container Manager deployment & Task Scheduler auto-update guide (#66, #141), full translation parity (#78, #79, #94, #95), and configurable daily digest hour (#70).
 * **[@onefish2](https://github.com/onefish2):** LAN IPv4 subnet prioritization for multi-address container hosts and intelligent Pi-hole v6 stale record pruning (#72).
 * **[@tekzer0](https://github.com/tekzer0):** Robust account network discovery, `EERO_NETWORK_ID` env fallback, and zero-network resilience (#69).
 * **[@mrtekkid](https://github.com/mrtekkid):** Multi-tier selective data compaction, timestamp expression indexes, and universal bitrate parsing (#73).
 * **[@XprofQ](https://github.com/XprofQ):** Identification of WAN bufferbloat reporting bug and duration unit localization suggestions (#71).
-* **Bug Hunters & Testers:** Shoutout to **@BaRaD5** (local DNS caching), **@phutmacher** (gateway election), **@txrangersxx** (network ID resolver), **@nextlevel2023** (Amazon login UX), and **u/djbills** on Reddit (Docker Hub tag isolation).
+* **[@SecurityJon](https://github.com/SecurityJon):** Pi-hole v6 App Password session permission verification & read-only detection (#132), unmanaged custom local DNS record preservation during sync (#134), custom device nickname resolution in Top Bandwidth Hogs (#133), and client download/upload direction verification (#144).
+* **[@markharrison](https://github.com/markharrison):** Amazon Echo "eero Built-in" extender node discovery, standby resolution & manual persistence toggle (#96, #135), and Home Assistant MQTT offline tracker & live telemetry enhancements (#92, #104).
+* **[@rvs007](https://github.com/rvs007):** Pushover & Discord notification UI controls (#100), traffic direction anomaly reporting (#144), and Wi-Fi radio telemetry proposal (#145).
+* **[@Huyvux12](https://github.com/Huyvux12):** Resilient `counter_delta()` bandwidth counter calculation preventing telemetry jitter from triggering false counter resets (#136, #137).
+* **[@RowdyAtl](https://github.com/RowdyAtl):** Telemetry counter jitter/reset discovery (#136), 24h Top Bandwidth Hogs `counter_delta()` & period-delta ranking analysis, `< 1 KB` filter feedback, and empirical client-perspective DL/UL direction verification (#151).
+* **[@mcaptur](https://github.com/mcaptur):** Root-cause analysis & regression matrix for multi-gigabit (> 2 Gbps) WAN speed test persistence and explicit `is_demo` data provenance (#154).
+* **Bug Hunters & Testers:** Shoutout to **@BaRaD5** (local DNS caching, Public WAN IP & Bridge Mode stale DNS #115), **@davidpshaw** (Amazon OAuth2 PKCE #93), **@le0-o0o** (IPv6 firewall & Ntfy #90), **@ncolon** & **@tef67** (Bridge Mode gateway election #105, #129), **@richlilly2004** (Pi-hole RFC 1123 #83 & Apprise PR #111), **@phutmacher** (gateway election), **@txrangersxx** (network ID resolver), **@nextlevel2023** (Amazon login UX), and **u/djbills** on Reddit (Docker Hub tag isolation).
 
 ---
 
@@ -484,6 +522,31 @@ Dashboard web e suite di gestione containerizzata per reti mesh Wi-Fi **Amazon e
 
 ## 🌟 Caratteristiche Principali
 
+* **🌐 IP Pubblico WAN, Doppio NAT / CGNAT, Pulizia DNS Bridge, Overlay di Manutenzione & Protezione Cookie Scaduti (v1.7.0 - Issues #115, #117, PR #139, PR #140, PR #146, PR #148):**
+  - **Vero IP Pubblico Esterno & Pulizia DNS Bridge (#115, #146):** Lookup HTTPS multi-provider (`GET /api/network/public-ip`, `PUBLIC_IP_LOOKUP=true`, cache 30 min) con risoluzione `eero_cloud` per-rete e diagnostica `lookup_error` che espone il vero indirizzo IPv4 pubblico ogni volta che differisce dall'IP WAN di eero (Double NAT RFC 1918, CGNAT `100.64.0.0/10` o IP WAN assente in Bridge Mode senza placeholder `0.0.0.0`), sopprimendo i server `dns.custom` stantii in Bridge Mode e in Router Mode automatico.
+  - **Overlay di Avvio/SQLite & Consistenza Sessione (#117, #148):** Schermata informativa non bloccante (`maintenance` in `/api/health`) con ricaricamento automatico, più propagazione automatica del token Bearer su tutte le chiamate `/api/` e rimozione automatica dei cookie `session_token` scaduti per prevenire schermate vuote.
+* **📊 Direzione Client DL/UL, Top Hogs 24h con `counter_delta()` & Protezione Jitter Contatori (v1.7.0 - Issues #133, #136, #144, #151, PR #137):**
+  - **Direzione Download / Upload Client & Ranking 24h (#144, #151):** Mappatura coerente dei contatori lato client (`rx_bytes` come **Download** `download_bytes`, `tx_bytes` come **Upload** `upload_bytes`) su throughput live, Top Bandwidth Hogs, tabella/schede dispositivi, ordinamento e storico consumi; calcolo `counter_delta()` anche su 24h (`daily`) con normalizzazione timestamp misti ISO/SQLite, ranking e `LIMIT` su delta effettivo di periodo anziché contatore lifetime e filtro `< 1 KB` su `/api/network/top-hogs`.
+  - **Resilienza Contatori & Nickname (#133, #136):** Risoluzione prioritaria dei nomi personalizzati nei Top Bandwidth Hogs e distinzione tra jitter fisiologico e reali reset hardware dei contatori.
+* **🌟 Dashboard Semplificata per Utenti Base & Permessi RBAC Granulari (v1.7.0):**
+  - **Interruttore Vista Istantaneo:** Toggle reattivo nella testata della Panoramica per passare tra la vista **Avanzata** completa e la vista **Base** pensata per utenti non tecnici, con preferenza persistita in `localStorage` (e predefinita per il ruolo Viewer).
+  - **Top Card Essenziali:** Schede WAN, Nodi e Client prive di elementi tecnici (esclusi IP WAN/LAN, IPv6, subnet, DNS e firmware OS), con punteggio Salute Rete, ISP, conteggio nodi operativi e speed test completo di grafico sparkline.
+  - **Card Nodi Mesh con Immagini Ingrandite a 80×80 px:** Dispositivi eero con riquadri visivi in alta definizione (`w-20 h-20`), badge dedicati (Gateway / Echo Built-in) e rimozione dei pulsanti di riavvio non necessari agli utenti base.
+  - **Navigazione Rapida:** Click sul tile WAN per aprire i dettagli Salute Rete e click sul tile Client Connessi o sul conteggio di un singolo nodo per aprire la scheda Dispositivi già filtrata.
+  - **Permessi Granulari:** Nuovi controlli `action_toggle_demo` e `action_change_language` nel catalogo utenti locali e RBAC.
+* **🗂️ Vista a Schede Dispositivi, Toolbar Responsive, Dettagli Modificabili & Card Home Cliccabili (v1.7.0 - PR #107, PR #138, Issue #142):**
+  - **Interruttore Elenco / Schede & Toolbar Tablet:** Schede compatte a 3–4 colonne animate durante il traffico, toolbar Dispositivi ottimizzata per tablet e portrait, descrizioni hover sulla sidebar, modale login locale compatibile con 1Password (`@mousedown.self`), cambio profilo inline (`action_edit_devices`), selettore categoria con icone e aggiornamento immediato della cache RAM al salvataggio.
+  - **Card Dashboard Arricchite & Immagini Prodotti eero:** Card cliccabili per Stato WAN (barra salute + badge IPv6), Gateway Primario (subnet, firmware, pallini nodi mesh), Client Connessi (ripartizione 6/5/2.4 GHz e cablati), Ultimo Speed Test (ping, voto bufferbloat, sparkline) e immagini ufficiali dei dispositivi eero accanto ai nodi mesh nella Home.
+* **🔑 Autenticazione Nativa Amazon OAuth2 / PKCE (v1.7.0 - Issue #93):** Flusso OpenID/PKCE (`S256`) nativo via `device_auth_access` (`GET /api/auth/amazon/login-url`, `POST /api/auth/amazon/exchange`) con istruzioni guidate in 3 passaggi visibili subito nella modale di accesso in tutte e 9 le lingue, oltre al classico OTP Email/SMS.
+* **🔊 Nodi Amazon Echo "eero Built-in" & Elezione Gateway in Bridge Mode (v1.7.0 - Issues #96, #105, #129, #135, PR #149, PR #150):**
+  - **Estensori Echo Built-in (#96, #135, #149, #150):** Sintesi automatica dei nodi virtuali Amazon Echo (`reconcile_echo_extender_nodes`) con badge `eero Built-in`, risoluzione accurata stato standby/online, toggle manuale persistente (`🔊` `is_echo_builtin`) nel modale dispositivo con refresh immediato della topologia mesh al salvataggio (`fetchOverview`), stato presenza Home Assistant (`home`) e protezione dai riavvii non applicabili.
+  - **Gateway Primario in Bridge Mode (#105, #129):** Priorità a `is_primary_node=True` e `isPrimaryNode=True` e rilevamento neighbor LLDP non-eero sulla porta WAN (`has_upstream_wan_lldp=True`), risolvendo l'elezione primaria su configurazioni a nodi multipli tutti cablati.
+* **🛡️ Pi-hole v6 Read-Only Check, Preservazione Record DNS, Custom/Split DNS & Resolver IPv4-First (v1.7.0 - Issues #98, #99, #132, #134):** Sonda proattiva sui permessi di scrittura Pi-hole v6 (`app_sudo` per App Password), potatura con allowlist rigorosa che preserva intatti tutti i record DNS locali e CNAME non gestiti, unico proprietario IPv4 attivo (`ip_owner`), ordinamento DNS `AF_INET` IPv4-first, **Custom & Split DNS** nativo (`CUSTOM_DNS_SERVERS`, `CUSTOM_DNS_DOMAINS`) e preservazione delle credenziali salvate finché non cambia l'URL del server.
+* **🏠 Home Assistant MQTT, Telemetria Live Rapida & Pannelli Notifiche Completi (v1.7.0 - Issues #90, #100, #101, #103, #104, #128):** Unità WAN standardizzata a `Mbit/s`, intervallo opzionale ad alta frequenza per i sensori WAN live (`MQTT_LIVE_INTERVAL` / `live_interval`), attributo `last_seen_connected` sui device tracker, limite alzato a 1000 apparati, ri-pubblicazione discovery istantanea alla rinomina, rimozione automatica ("gone-away") delle entità dimenticate con payload di discovery vuoto retained e controlli UI completi per Telegram, Webhook, Discord, Pushover e Ntfy nativo.
+* **🔒 Enforcement Globale `REQUIRE_LOCAL_AUTH` & Security Hardening (v1.7.0 - GHSA-r5vj-jfjp-m88q):** Middleware globale `enforce_local_auth` su tutte le rotte `/api/*` e `/metrics` quando `REQUIRE_LOCAL_AUTH=true`, copertura RBAC completa su tutti gli endpoint, mascheramento segreti (`••••••••`) in `GET /api/automations/notifications`, blocco link `//host` nel parser Markdown e validazione proxy fidati per `X-Forwarded-For`.
+* **🤖 Assistente AI, Firewall IPv6, Placement Test, Guardian VPN & 9 Lingue Europee (v1.7.0 - Issues #86, #90, #102):** Assistente AI diagnostico in streaming SSE, verifica stato `band_steering`, regole Firewall IPv6, Placement Test RF, toggle Guardian VPN, registrazione nodo via seriale, selettore tema a 3 stati (**Chiaro / Scuro / Sistema** con sincronizzazione nativa `<meta name="color-scheme" content="light dark">` + `colorScheme`), scorciatoia `Ctrl+K` e parità al 100% su 9 lingue europee (`en`, `it`, `fr`, `es`, `de`, `nl`, `pt`, `pl`, `el`).
+* **🚀 Persistenza Speed Test Multi-Gigabit (> 2 Gbps) & Provenienza Esplicita `is_demo` (v1.7.0 - Issue #154):** Rimossa la soglia hardcoded dei 2.000 Mbps e i filtri generici per ISP da `speedtest_service.py`, `poller.py` e `db.py` (`purge_all_mock_data()`, storico, statistiche, analisi SLA ISP ed export CSV/JSON), introducendo la colonna esplicita `is_demo` su `speedtests` con migrazione automatica dello schema.
+* **📶 Signal Quality Live Fallback, Protezione Discovery Iniziale & Binding Selettori UI (v1.7.0 - Issues #110, #112, #113):** Parser dBm resiliente (`_parse_rssi_dbm` / `parse_rssi_int`) per stringhe con unità (`"-78 dBm"`), dizionari annidati e float, unione dei client wireless live in `/api/metrics/signal/overview` e `/api/metrics/signal/history`, `asyncio.Lock()` e isolamento dei cicli Demo Mode nel poller per azzerare i falsi alert *"Nuovo Dispositivo"* al primo login e binding `:selected` esplicito sui `<select>` dinamici Alpine.js (orario Daily Digest e dispositivo Signal Historian).
 * **🚀 Changelog Ridotto Dinamico & Banner di Proposta Aggiornamento (v1.6.2):**
   - **Estrazione Punti Salienti Intelligente:** Sintesi automatica delle note di rilascio locali (`changelog.md`) o remote (Docker Hub / GitHub Releases) in 4–8 punti salienti immediati tramite `extract_condensed_changelog` ed endpoint REST dedicato `GET /api/system/update/changelog`.
   - **Banner Decisionale Interattivo:** Comparsa automatica all'avvio/refresh quando viene rilevato un aggiornamento (`v1.6.2 → vX.Y.Z`), con anteprima delle novità e 3 azioni rapide: *⚡ Procedi con l'aggiornamento* (1-click auto-install o comando CLI), *Note Complete & Dettagli* e *Ricordamelo più tardi* (posticipo sessione via `sessionStorage`).
@@ -574,6 +637,8 @@ Dashboard web e suite di gestione containerizzata per reti mesh Wi-Fi **Amazon e
 
 ## 🚀 Avvio Rapido
 
+> **📦 In programma per la serie v1.8.x (Oltre Docker):** Sono pianificate nella [Roadmap](ROADMAP.md) le installazioni native **Linux** (`systemd` / `.deb` / `.rpm` / Proxmox LXC / Unraid / Synology nella v1.8.2), l'**Add-on Home Assistant & PyPI (`pipx`)** (nella v1.8.3) e le app Desktop **Windows** (`.exe`) e **macOS** (`.dmg`) con tray icon e WebView (nella v1.8.4).
+
 ### Opzione A: Comando Diretto `docker run` (Consigliato)
 
 Esegui immediatamente l'immagine ufficiale da **Docker Hub** senza dover clonare o compilare il codice:
@@ -652,6 +717,10 @@ Template Docker Compose preconfigurato e guida passo-passo per Synology DSM 7.2+
 | `DAILY_DIGEST_HOUR` | `21` | Ora di invio del riepilogo giornaliero (0-23 nel fuso locale) |
 | `TZ` | `Europe/Rome` | Fuso orario dell'applicazione per timestamp e riepilogo giornaliero (default nei compose forniti; l'immagine senza compose usa `UTC`) |
 | `EERO_NETWORK_ID` | *(vuoto)* | ID specifico della rete eero da monitorare (utile per account con reti multiple o permessi delegati) |
+| `PUBLIC_IP_LOOKUP` | `true` | Rileva il vero IPv4 pubblico esterno via HTTPS (cache 30 min) quando l'eero riporta un IP WAN privato o CGNAT (`false` disabilita il controllo esterno) |
+| `MQTT_LIVE_INTERVAL` | `0` | Intervallo rapido opzionale in secondi (`0` = disattivato) per pubblicare i sensori WAN live e numero client su MQTT |
+| `CUSTOM_DNS_SERVERS` | *(vuoto)* | Indirizzi IP dei server DNS locali (separati da virgola) per risolvere FQDN interni nel container |
+| `CUSTOM_DNS_DOMAINS` | *(vuoto)* | Regole split-DNS per dominio (es. `*.casa.lan=192.168.4.13`) |
 | `WEBHOOK_URL` | *(opzionale)* | Endpoint HTTP POST per inoltro eventi in formato JSON |
 | `CORS_ORIGINS` | *(vuoto)* | Origini browser aggiuntive autorizzate a chiamare le API, separate da virgola (es. `http://homeassistant.local:8123`). Lasciare vuoto salvo che un'altra web app debba chiamare le API della dashboard dal browser. Le richieste di modifica (POST/PUT/PATCH/DELETE) da qualsiasi altra origine web ricevono 403; i client senza header `Origin` (curl, Home Assistant REST, script) non sono toccati. Se un reverse proxy riscrive l'header `Host` senza impostare `X-Forwarded-Host`, aggiungere qui l'URL pubblico della dashboard. `*` ripristina il vecchio comportamento aperto a tutti (sconsigliato). |
 
@@ -739,7 +808,7 @@ Apri **http://localhost:8099**, accedi con `ADMIN_USER` / `ADMIN_PASSWORD` impos
   ```
 * **Traduzioni:** ogni stringa visibile all'utente vive in `app/static/locales/<lang>.json` (frontend) e `app/i18n_locales/<lang>/*.json` (backend). Aggiungi la chiave in ogni lingua di `SUPPORTED_LANGUAGES`; la suite di test verifica la parità delle chiavi.
 * **Manuale & changelog:** i capitoli del manuale in-app vivono in `app/i18n_locales/<lang>/manual/<NN>_<slug>.md` (front matter `id`/`title`/`icon`/`summary` + corpo Markdown) e il sommario delle release in `app/i18n_locales/<lang>/changelog_summary.md`; un file mancante ricade su quello inglese.
-* **`DASHBOARD_LANG`** accetta qualsiasi codice presente in `SUPPORTED_LANGUAGES` (`app/i18n.py`, attualmente `en`, `it`).
+* **`DASHBOARD_LANG`** accetta qualsiasi codice presente in `SUPPORTED_LANGUAGES` (`app/i18n.py`: `en`, `it`, `fr`, `es`, `de`, `nl`, `pt`, `pl`, `el`).
 
 ### Aggiungere una lingua
 
@@ -768,25 +837,25 @@ Un ringraziamento sincero a tutti gli utenti e contributori open-source che con 
 * **[@jpatchMC](https://github.com/jpatchMC):** Multi-DNS Sync, Intelligent Address Pruning, visibilità e ricerca indirizzi IPv6 (#43), Reverse Client Enrichment IPv6 ULA (#57, #65) e Architettura 100% Offline-First con Asset Locali (#58).
 * **[@carbones73](https://github.com/carbones73):** Hardening di sicurezza (6 Security Advisories GHSA: protezione CORS/CSRF, sanitizzazione credenziali Wi-Fi, controllo API docs, permessi `0600` su `session.json`, autorizzazione endpoint Multi-DNS ed esfiltrazione credenziali [GHSA-4qpq-c8xj-jr4r], verifica sicura certificati TLS su connessioni DNS [GHSA-h2mh-hfmh-rgg9]), telemetria rigorosa senza fallback sintetici, accuratezza radio 5 GHz UNII-3 vs 6 GHz ed elezione deterministica Primary Gateway (#47–#53).
 * **[@Hatton920](https://github.com/Hatton920):** Diagnostica interattiva a 4 pilastri dell'Health Score, velocità link PHY, rilevamento nodi in reboot vs offline e sanitizzazione speedtest (#14, #15, #34, #35, #41).
-* **[@DannyFeliz](https://github.com/DannyFeliz):** Ottimizzazioni layout responsive mobile/tablet, filtri frequenze radio, ordinamento "Recently Joined" e badge "NEW" (#60).
+* **[@DannyFeliz](https://github.com/DannyFeliz):** Ottimizzazioni layout responsive mobile/tablet, filtri frequenze radio, ordinamento "Recently Joined", badge "NEW" (#60) e fix chiusura modale login con 1Password (#142).
 * **[@WillFulmer](https://github.com/WillFulmer):** Generazione QR Code standard Wi-Fi per reti ospiti aperte senza password (`T:nopass`) (#63) e trasparenza canali di recapito Daily Digest (#64).
 * **[@jonmacdonald](https://github.com/jonmacdonald):** Risoluzione lock contention SQLite e concorrenza con busy timeout a 60s (#62) e riconciliazione switch gateway in topologie complesse (#26).
 * **[@jimcampbell100](https://github.com/jimcampbell100):** Ispiratore del Multi-Network Fleet Management (#22).
 * **[@stevehoek](https://github.com/stevehoek):** Switch multi-rete (#37), localizzazione inglese del Telegram Daily Digest (#38) e verifica dell'idempotenza del digest ai riavvii (#70).
-* **[@todddube](https://github.com/todddube):** Guida ufficiale di installazione e template Docker Compose per Synology DSM 7.2+ Container Manager (#66), internazionalizzazione (i18n) barra filtri Top Bandwidth Hogs, ripristino getter categorie Alpine.js, callout setup admin (#67) e supporto all'orario personalizzato del Daily Digest (#70).
+* **[@todddube](https://github.com/todddube):** Vista a Schede Dispositivi, dettagli modificabili & immagini ufficiali hardware eero (#107), toolbar Dispositivi responsive & miglioramenti sidebar (#138), overlay di manutenzione avvio/SQLite (#139), IP pubblico WAN & rilevamento Double-NAT/CGNAT (#140, #146), gestione cookie di sessione scaduti e consistenza Bearer auth (#148), fix salvataggio toggle Echo Built-in & controllo statico metodi frontend (#149, #150), guida ufficiale e aggiornamenti automatici via Task Scheduler per Synology DSM 7.2+ (#66, #141), parità completa delle traduzioni (#78, #79, #94, #95) e orario personalizzato Daily Digest (#70).
 * **[@onefish2](https://github.com/onefish2):** Prioritizzazione IPv4 Subnet LAN per host container multi-indirizzo e pruning intelligente dei record DNS obsoleti per Pi-hole v6 (#72).
 * **[@tekzer0](https://github.com/tekzer0):** Rilevamento account multi-rete eero resiliente, fallback su variabile d'ambiente `EERO_NETWORK_ID` e guida visiva a zero-reti (#69).
 * **[@mrtekkid](https://github.com/mrtekkid):** Compattazione selettiva multi-tier per abbattimento del consumo CPU del Retention Worker, indici B-tree su espressioni temporali e parsing universale dei bitrate con unità di misura (#73).
 * **[@XprofQ](https://github.com/XprofQ):** Segnalazione bug di visualizzazione Bufferbloat WAN e proposta di standardizzazione delle abbreviazioni di durata temporale (#71).
-* **Bug Hunter & Tester:** Un ringraziamento speciale a **@BaRaD5** (caching query DNS), **@phutmacher** (elezione primary gateway), **@txrangersxx** (network ID resolver), **@nextlevel2023** (feedback login Amazon) e **u/djbills** su Reddit (isolamento tag Docker Hub).
+* **[@SecurityJon](https://github.com/SecurityJon):** Rilevamento permessi di sessione e gestione modalità read-only con App Password su Pi-hole v6 (#132), preservazione integrale dei record DNS locali personalizzati durante il sync (#134), risoluzione accurata dei nickname/nomi personalizzati nella panoramica Top Bandwidth Hogs (#133) e verifica direzione download/upload client (#144).
+* **[@markharrison](https://github.com/markharrison):** Rilevamento nodi extender Amazon Echo "eero Built-in", risoluzione stato standby e toggle manuale di persistenza (#96, #135), più miglioramenti tracker offline e telemetria live MQTT Home Assistant (#92, #104).
+* **[@rvs007](https://github.com/rvs007):** Controlli UI notifiche Pushover & Discord (#100), segnalazione anomalie direzionali traffico (#144) e proposta telemetria radio Wi-Fi per nodo (#145).
+* **[@Huyvux12](https://github.com/Huyvux12):** Calcolo delta resiliente `counter_delta()` dei contatori di traffico per impedire che il jitter di telemetria causi falsi reset dei consumi (#136, #137).
+* **[@RowdyAtl](https://github.com/RowdyAtl):** Scoperta del jitter/falsi reset nei contatori di traffico (#136), analisi del calcolo `counter_delta()` su 24h, ranking per delta di periodo, filtro `< 1 KB` e verifica empirica della direzione Download/Upload lato client (#151).
+* **[@mcaptur](https://github.com/mcaptur):** Analisi causa radice e matrice di regressione per la persistenza degli speed test WAN multi-gigabit (> 2 Gbps) con provenienza esplicita `is_demo` (#154).
+* **Bug Hunter & Tester:** Un ringraziamento speciale a **@BaRaD5** (caching query DNS, IP pubblico WAN & DNS stantii in Bridge Mode #115), **@davidpshaw** (login Amazon OAuth2 PKCE #93), **@le0-o0o** (firewall IPv6 e Ntfy #90), **@ncolon** e **@tef67** (elezione gateway Bridge Mode #105, #129), **@richlilly2004** (Pi-hole RFC 1123 #83 & PR Apprise #111), **@phutmacher** (elezione primary gateway), **@txrangersxx** (network ID resolver), **@nextlevel2023** (feedback login Amazon) e **u/djbills** su Reddit (isolamento tag Docker Hub).
 
 ---
-
-## 🏠 Home Assistant OS Add-on
-
-This repository now includes an editable Home Assistant OS add-on with a Home Assistant sidebar panel. It builds the dashboard from this repository's source when installed, so source and add-on settings can be maintained together.
-
-See the [Home Assistant add-on guide](homeassistant_app/eero_dashboard/README.md).
 
 ## 📄 Licenza / License
 

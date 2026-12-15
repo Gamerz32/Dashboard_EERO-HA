@@ -31,8 +31,8 @@ RUN pip install --no-cache-dir --upgrade "pip>=26.2.0" "setuptools>=83.0.0" whee
 FROM python:3.12-alpine AS runner
 
 # Build arguments per versionamento e build number (iniettati in CI/CD)
-ARG APP_VERSION="1.6.5"
-ARG BUILD_NUMBER="4"
+ARG APP_VERSION="1.7.0"
+ARG BUILD_NUMBER=""
 # Source branch/commit shown on the Updates page (.git is not copied into the image)
 ARG GIT_BRANCH=""
 ARG GIT_COMMIT=""
@@ -67,6 +67,7 @@ COPY --from=builder /opt/venv /opt/venv
 
 # Copia il codice sorgente, documentazione e script di avvio entrypoint
 COPY app/ /app/app/
+COPY BUILD_NUMBER /app/BUILD_NUMBER
 COPY changelog.md /app/changelog.md
 COPY README.md /app/README.md
 COPY entrypoint.sh /app/entrypoint.sh

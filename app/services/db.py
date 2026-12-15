@@ -2,15 +2,45 @@ import asyncio
 from collections import Counter
 import json
 import logging
+import os
 import random
+import shutil
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, AsyncGenerator, Dict, List, Optional, Set
 import aiosqlite
 from app.config import settings
 from app.i18n import LEGACY_FIELD_LANGUAGES, localized_fields, tr
+from app.services.maintenance import STAGE_DB_REPAIR, maintenance_state
 
 logger = logging.getLogger(__name__)
+
+
+# A counter decrease is a genuine reset (reconnect/reboot) only when the new
+# value drops below this fraction of the high-water mark. Smaller dips are
+# stale/jitter samples from the eero API and must not add the full lifetime
+# counter to the totals. See https://github.com/EnricoFlammini/Dashboard_EERO/issues/136
+COUNTER_RESET_RATIO = 0.10
+
+
+def counter_delta(curr: float, hwm: float) -> tuple[float, float]:
+    """Delta for one step of a monotonically increasing counter.
+
+    Returns ``(delta, new_hwm)``. A rise above the high-water mark adds the
+    growth; a drop below ``COUNTER_RESET_RATIO`` of the mark is a genuine
+    reset and adds the new counter value; anything in between is jitter and
+    adds nothing while the high-water mark is kept.
+    """
+    if curr >= hwm:
+        return curr - hwm, curr
+    if hwm > 0 and curr < hwm * COUNTER_RESET_RATIO:
+        return curr, curr
+    return 0.0, hwm
+
+
+def _normalize_ts(ts: Any) -> str:
+    """Normalize mixed SQLite/ISO timestamps ('YYYY-MM-DD HH:MM:SS' and '...T...Z') for chronological sorting."""
+    return str(ts or "").replace("T", " ").replace("Z", "")
 
 
 def _anomaly_description_map(row: Dict[str, Any]) -> Dict[str, str]:
@@ -32,9 +62,35 @@ def _anomaly_description_map(row: Dict[str, Any]) -> Dict[str, str]:
 
 
 class DBService:
+    # Explicit demo provenance predicate for speedtests (Issue #154: never filter by throughput
+    # or broad real ISP names; narrow legacy strings only clean historical demo fixtures).
+    _SPEEDTEST_DEMO_WHERE = """(
+        COALESCE(is_demo, 0) = 1
+        OR COALESCE(source, '') = 'synthetics'
+        OR COALESCE(server_name, '') LIKE '%Demo%'
+        OR COALESCE(server_name, '') LIKE '%synthetics%'
+        OR COALESCE(server_name, '') LIKE '%Fastweb Milan%'
+        OR COALESCE(server_name, '') LIKE '%Fastweb / Wind Tre%'
+        OR COALESCE(server_name, '') LIKE '%TIM FTTH 1Gbps / 300Mbps%'
+        OR COALESCE(server_name, '') LIKE '%Fastweb FTTH 2.5Gbps / 1Gbps%'
+        OR COALESCE(server_name, '') LIKE '%Ufficio & Studio%'
+    )"""
+    _SPEEDTEST_REAL_WHERE = """(
+        COALESCE(is_demo, 0) = 0
+        AND COALESCE(source, '') != 'synthetics'
+        AND COALESCE(server_name, '') NOT LIKE '%Demo%'
+        AND COALESCE(server_name, '') NOT LIKE '%synthetics%'
+        AND COALESCE(server_name, '') NOT LIKE '%Fastweb Milan%'
+        AND COALESCE(server_name, '') NOT LIKE '%Fastweb / Wind Tre%'
+        AND COALESCE(server_name, '') NOT LIKE '%TIM FTTH 1Gbps / 300Mbps%'
+        AND COALESCE(server_name, '') NOT LIKE '%Fastweb FTTH 2.5Gbps / 1Gbps%'
+        AND COALESCE(server_name, '') NOT LIKE '%Ufficio & Studio%'
+    )"""
+
     def __init__(self, db_path: Optional[str] = None):
         self.db_path = db_path or str(settings.db_file_path)
         self._write_lock = asyncio.Lock()
+        self._repair_lock = asyncio.Lock()
 
     @asynccontextmanager
     async def get_connection(self) -> AsyncGenerator[aiosqlite.Connection, None]:
@@ -43,9 +99,197 @@ class DBService:
             await conn.execute("PRAGMA busy_timeout = 60000;")
             yield conn
 
+    @staticmethod
+    def _is_corruption_error(err: Exception) -> bool:
+        msg = str(err or "").lower()
+        return any(k in msg for k in ("malformed", "corrupt", "not a database", "file is encrypted"))
+
+    async def _recreate_signal_history_table(self, db: aiosqlite.Connection) -> None:
+        await db.execute("DROP INDEX IF EXISTS idx_signal_mac_time;")
+        await db.execute("DROP INDEX IF EXISTS idx_signal_time;")
+        await db.execute("DROP INDEX IF EXISTS idx_signal_clean_ts;")
+        await db.execute("DROP INDEX IF EXISTS idx_signal_mac_clean_ts;")
+        await db.execute("DROP TABLE IF EXISTS device_signal_history;")
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS device_signal_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+                mac_address TEXT NOT NULL,
+                hostname TEXT,
+                signal_rssi INTEGER NOT NULL,
+                frequency_band TEXT,
+                channel INTEGER,
+                connected_eero_name TEXT,
+                rx_bitrate REAL,
+                tx_bitrate REAL,
+                is_demo INTEGER DEFAULT 0
+            );
+        """)
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_signal_mac_time ON device_signal_history(mac_address, timestamp);")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_signal_time ON device_signal_history(timestamp);")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_signal_clean_ts ON device_signal_history(replace(replace(timestamp, 'T', ' '), 'Z', ''));")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_signal_mac_clean_ts ON device_signal_history(mac_address, is_demo, replace(replace(timestamp, 'T', ' '), 'Z', ''));")
+        await db.commit()
+
+    async def _verify_signal_history_health(self, db: aiosqlite.Connection) -> bool:
+        async with db.execute("PRAGMA quick_check(1);") as cur_qc:
+            row_qc = await cur_qc.fetchone()
+            qc_res = str(row_qc[0] if row_qc else "ok").strip().lower()
+            if qc_res != "ok":
+                return False
+        async with db.execute(
+            """
+            SELECT h.mac_address
+            FROM device_signal_history h
+            INNER JOIN (
+                SELECT mac_address, MAX(timestamp) AS max_time
+                FROM device_signal_history
+                WHERE timestamp >= '2000-01-01' AND is_demo = 0
+                GROUP BY mac_address
+            ) latest ON h.mac_address = latest.mac_address AND h.timestamp = latest.max_time
+            LIMIT 5;
+            """
+        ) as cur_test:
+            await cur_test.fetchall()
+        return True
+
+    async def repair_if_malformed(self, error: Optional[Exception] = None) -> bool:
+        """
+        Auto-riparazione progressiva a 3 stadi per errori SQLite 'database disk image is malformed' (Issue #110):
+        1. REINDEX in-place (preserva il 100% dei dati se solo un indice B-tree è corrotto).
+        2. DROP & CREATE della tabella ad alta frequenza `device_signal_history`.
+        3. Salvage trasparente in memoria delle tabelle di configurazione/stato e ricostruzione pulita del file .db.
+        """
+        with maintenance_state.stage_scope(STAGE_DB_REPAIR):
+            return await self._repair_malformed(error)
+
+    async def _repair_malformed(self, error: Optional[Exception]) -> bool:
+        async with self._repair_lock:
+            logger.warning(f"SQLite auto-repair triggered on {self.db_path} (cause: {error})")
+            # Stadio 1: REINDEX in-place
+            try:
+                async with self.get_connection() as db:
+                    await db.execute("REINDEX device_signal_history;")
+                    await db.execute("REINDEX;")
+                    await db.commit()
+                    if await self._verify_signal_history_health(db):
+                        logger.info("SQLite auto-repair Stage 1 (REINDEX) succeeded with zero data loss.")
+                        return True
+            except Exception as e1:
+                logger.warning(f"SQLite auto-repair Stage 1 (REINDEX) did not resolve corruption: {e1}")
+
+            # Stadio 2: Ricreazione della sola tabella device_signal_history
+            try:
+                async with self.get_connection() as db:
+                    await self._recreate_signal_history_table(db)
+                    if await self._verify_signal_history_health(db):
+                        logger.info("SQLite auto-repair Stage 2 (recreate device_signal_history) succeeded.")
+                        return True
+            except Exception as e2:
+                logger.warning(f"SQLite auto-repair Stage 2 (recreate table) did not resolve corruption: {e2}")
+
+            # Stadio 3: Salvage completo delle tabelle critiche e rigenerazione file SQLite
+            salvage_tables = [
+                "app_settings",
+                "device_metadata",
+                "known_devices",
+                "local_users",
+                "user_sessions",
+                "device_schedules",
+                "speedtests",
+                "alert_history",
+                "eero_release_notes",
+                "device_discovered_ips",
+            ]
+            salvaged: Dict[str, List[Dict[str, Any]]] = {}
+            try:
+                if os.path.exists(self.db_path):
+                    async with aiosqlite.connect(self.db_path, timeout=30.0) as bad_db:
+                        bad_db.row_factory = aiosqlite.Row
+                        for tbl in salvage_tables:
+                            rows_acc: List[Dict[str, Any]] = []
+                            seen_repr: Set[str] = set()
+                            for order_clause in ("", " ORDER BY rowid DESC"):
+                                try:
+                                    async with bad_db.execute(f"SELECT * FROM {tbl}{order_clause};") as cur:
+                                        while True:
+                                            r = await cur.fetchone()
+                                            if r is None:
+                                                break
+                                            d = dict(r)
+                                            key_r = json.dumps(d, sort_keys=True, default=str)
+                                            if key_r not in seen_repr:
+                                                seen_repr.add(key_r)
+                                                rows_acc.append(d)
+                                except Exception:
+                                    continue
+                            if rows_acc:
+                                salvaged[tbl] = rows_acc
+            except Exception as sal_err:
+                logger.warning(f"SQLite salvage read warning: {sal_err}")
+
+            try:
+                ts_suffix = int(datetime.now(timezone.utc).timestamp())
+                bak_path = f"{self.db_path}.corrupt.{ts_suffix}.bak"
+                if os.path.exists(self.db_path):
+                    try:
+                        shutil.move(self.db_path, bak_path)
+                        logger.warning(f"Moved malformed SQLite database to {bak_path}")
+                    except Exception:
+                        try:
+                            os.remove(self.db_path)
+                        except Exception:
+                            pass
+                for ext in ("-wal", "-shm", "-journal"):
+                    sidecar = f"{self.db_path}{ext}"
+                    if os.path.exists(sidecar):
+                        try:
+                            os.remove(sidecar)
+                        except Exception:
+                            pass
+
+                await self._initialize_schema_core()
+
+                if salvaged:
+                    async with self.get_connection() as clean_db:
+                        for tbl, rows_list in salvaged.items():
+                            for row_d in rows_list:
+                                if not row_d:
+                                    continue
+                                cols = list(row_d.keys())
+                                placeholders = ", ".join(["?"] * len(cols))
+                                col_names = ", ".join(cols)
+                                vals = [row_d[c] for c in cols]
+                                try:
+                                    await clean_db.execute(
+                                        f"INSERT OR REPLACE INTO {tbl} ({col_names}) VALUES ({placeholders});",
+                                        vals,
+                                    )
+                                except Exception:
+                                    continue
+                        await clean_db.commit()
+                logger.warning("SQLite auto-repair Stage 3 (full database salvage & rebuild) succeeded.")
+                return True
+            except Exception as e3:
+                logger.error(f"SQLite auto-repair Stage 3 failed: {e3}")
+                return False
+
     async def init_db(self):
-        """Initialize database schema with tables and indexes."""
+        """Initialize database schema with tables and indexes, auto-repairing if malformed."""
         logger.info(f"Initializing database at: {self.db_path}")
+        try:
+            await self._initialize_schema_core()
+            async with self.get_connection() as db:
+                if not await self._verify_signal_history_health(db):
+                    raise aiosqlite.DatabaseError("database disk image is malformed (quick_check failed)")
+        except Exception as e:
+            if self._is_corruption_error(e):
+                logger.warning(f"Detected malformed SQLite database during init_db ({e}); running auto-repair...")
+                await self.repair_if_malformed(e)
+            else:
+                raise
+
+    async def _initialize_schema_core(self):
         async with self.get_connection() as db:
             await db.execute("PRAGMA journal_mode = WAL;")
             await db.execute("PRAGMA synchronous = NORMAL;")
@@ -69,7 +313,8 @@ class DBService:
                     source TEXT DEFAULT 'eero_api',
                     ping_under_load REAL DEFAULT 0,
                     bufferbloat_grade TEXT DEFAULT '',
-                    bufferbloat_delta_ms REAL DEFAULT 0
+                    bufferbloat_delta_ms REAL DEFAULT 0,
+                    is_demo INTEGER DEFAULT 0
                 );
             """)
             await db.execute("CREATE INDEX IF NOT EXISTS idx_speedtests_time ON speedtests(timestamp);")
@@ -83,6 +328,10 @@ class DBService:
                 pass
             try:
                 await db.execute("ALTER TABLE speedtests ADD COLUMN bufferbloat_delta_ms REAL DEFAULT 0;")
+            except Exception:
+                pass
+            try:
+                await db.execute("ALTER TABLE speedtests ADD COLUMN is_demo INTEGER DEFAULT 0;")
             except Exception:
                 pass
 
@@ -99,6 +348,7 @@ class DBService:
                     is_low_latency_target INTEGER DEFAULT 0,
                     profile_id TEXT,
                     dns_sync_excluded INTEGER DEFAULT 0,
+                    is_echo_builtin INTEGER DEFAULT 0,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
                 );
@@ -111,6 +361,10 @@ class DBService:
                 pass
             try:
                 await db.execute("ALTER TABLE device_metadata ADD COLUMN dns_sync_excluded INTEGER DEFAULT 0;")
+            except Exception:
+                pass
+            try:
+                await db.execute("ALTER TABLE device_metadata ADD COLUMN is_echo_builtin INTEGER DEFAULT 0;")
             except Exception:
                 pass
 
@@ -164,6 +418,14 @@ class DBService:
                     WHERE julianday(first_seen) <= (SELECT julianday(MIN(first_seen)) FROM known_devices) + (10.0 / 1440);
                 """)
                 await db.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('known_devices_baseline_v1', 'done');")
+
+            # Bonifica dispositivi Demo Mode (00:1a:2b:3c:4d:*, aa:bb:cc:dd:ee:*) eventualmente finiti in known_devices
+            # durante l'avvio prima del primo login (Issue #112)
+            await db.execute("""
+                DELETE FROM known_devices
+                WHERE LOWER(mac_address) LIKE '00:1a:2b:3c:4d:%'
+                   OR LOWER(mac_address) LIKE 'aa:bb:cc:dd:ee:%';
+            """)
 
             # 8. Device Signal History (RSSI, Band, Channel, Bitrate & Node Storicization - v1.04.00)
             await db.execute("""
@@ -507,20 +769,7 @@ class DBService:
 
     async def purge_all_mock_data(self, conn: Optional[aiosqlite.Connection] = None):
         """Elimina completamente tutti i dati mock/demo dai record speedtest."""
-        query = """
-            DELETE FROM speedtests 
-            WHERE server_name LIKE '%Fastweb Milan%' 
-               OR server_name LIKE '%Demo%' 
-               OR server_name LIKE '%synthetics%'
-               OR server_name LIKE '%Fastweb / Wind Tre%'
-               OR server_name LIKE '%TIM FTTH%'
-               OR server_name LIKE '%Fastweb FTTH%'
-               OR server_name LIKE '%Ufficio & Studio%'
-               OR source = 'synthetics'
-               OR (ROUND(download_mbps, 2) = 912.45 AND ROUND(upload_mbps, 2) = 298.10)
-               OR (ROUND(download_mbps, 2) = 2240.50 AND ROUND(upload_mbps, 2) = 980.20)
-               OR download_mbps > 2000;
-        """
+        query = f"DELETE FROM speedtests WHERE {self._SPEEDTEST_DEMO_WHERE};"
         try:
             if conn is not None:
                 await conn.execute(query)
@@ -545,9 +794,6 @@ class DBService:
     async def get_device_metrics_history(self, mac_address: str, hours: int = 24) -> List[Dict[str, Any]]:
         return []
 
-    async def get_top_bandwidth_hogs(self, hours: int = 24, limit: int = 10) -> List[Dict[str, Any]]:
-        return []
-
     # ----------------- SPEEDTESTS -----------------
     async def save_speedtest(
         self,
@@ -560,6 +806,7 @@ class DBService:
         ping_under_load: Optional[float] = None,
         bufferbloat_grade: Optional[str] = None,
         bufferbloat_delta_ms: Optional[float] = None,
+        is_demo: int = 0,
     ) -> int:
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         p_load = float(ping_under_load) if ping_under_load is not None else float(ping_ms)
@@ -584,10 +831,10 @@ class DBService:
             cursor = await db.execute(
                 """
                 INSERT INTO speedtests 
-                (timestamp, download_mbps, upload_mbps, ping_ms, jitter, server_name, source, ping_under_load, bufferbloat_grade, bufferbloat_delta_ms)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (timestamp, download_mbps, upload_mbps, ping_ms, jitter, server_name, source, ping_under_load, bufferbloat_grade, bufferbloat_delta_ms, is_demo)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (now, download_mbps, upload_mbps, ping_ms, jitter, server_name, source, p_load, b_grade, b_delta)
+                (now, download_mbps, upload_mbps, ping_ms, jitter, server_name, source, p_load, b_grade, b_delta, 1 if is_demo else 0)
             )
             await db.commit()
             return cursor.lastrowid
@@ -595,20 +842,10 @@ class DBService:
     async def get_speedtests(self, limit: int = 50) -> List[Dict[str, Any]]:
         async with self.get_connection() as db:
             cursor = await db.execute(
-                """
+                f"""
                 SELECT id, timestamp, download_mbps, upload_mbps, ping_ms, jitter, server_name, source, ping_under_load, bufferbloat_grade, bufferbloat_delta_ms
                 FROM speedtests
-                WHERE server_name NOT LIKE '%Fastweb Milan%'
-                  AND server_name NOT LIKE '%Demo%'
-                  AND server_name NOT LIKE '%synthetics%'
-                  AND server_name NOT LIKE '%Fastweb / Wind Tre%'
-                  AND server_name NOT LIKE '%TIM FTTH%'
-                  AND server_name NOT LIKE '%Fastweb FTTH%'
-                  AND server_name NOT LIKE '%Ufficio & Studio%'
-                  AND source != 'synthetics'
-                  AND NOT (ROUND(download_mbps, 2) = 912.45 AND ROUND(upload_mbps, 2) = 298.10)
-                  AND NOT (ROUND(download_mbps, 2) = 2240.50 AND ROUND(upload_mbps, 2) = 980.20)
-                  AND download_mbps <= 2000
+                WHERE {self._SPEEDTEST_REAL_WHERE}
                 ORDER BY timestamp DESC
                 LIMIT ?
                 """,
@@ -620,7 +857,7 @@ class DBService:
     async def get_speedtest_stats(self) -> Dict[str, Any]:
         async with self.get_connection() as db:
             cursor = await db.execute(
-                """
+                f"""
                 SELECT 
                     COUNT(*) as total_tests,
                     AVG(download_mbps) as avg_download,
@@ -630,17 +867,7 @@ class DBService:
                     AVG(ping_ms) as avg_ping,
                     MIN(ping_ms) as min_ping
                 FROM speedtests
-                WHERE server_name NOT LIKE '%Fastweb Milan%'
-                  AND server_name NOT LIKE '%Demo%'
-                  AND server_name NOT LIKE '%synthetics%'
-                  AND server_name NOT LIKE '%Fastweb / Wind Tre%'
-                  AND server_name NOT LIKE '%TIM FTTH%'
-                  AND server_name NOT LIKE '%Fastweb FTTH%'
-                  AND server_name NOT LIKE '%Ufficio & Studio%'
-                  AND source != 'synthetics'
-                  AND NOT (ROUND(download_mbps, 2) = 912.45 AND ROUND(upload_mbps, 2) = 298.10)
-                  AND NOT (ROUND(download_mbps, 2) = 2240.50 AND ROUND(upload_mbps, 2) = 980.20)
-                  AND download_mbps <= 2000
+                WHERE {self._SPEEDTEST_REAL_WHERE}
                 """
             )
             row = await cursor.fetchone()
@@ -714,20 +941,11 @@ class DBService:
 
         async with self.get_connection() as db:
             cursor = await db.execute(
-                """
+                f"""
                 SELECT id, timestamp, download_mbps, upload_mbps, ping_ms, jitter, server_name
                 FROM speedtests
                 WHERE (timestamp >= ? OR timestamp >= ?)
-                  AND server_name NOT LIKE '%Fastweb Milan%'
-                  AND server_name NOT LIKE '%Demo%'
-                  AND server_name NOT LIKE '%synthetics%'
-                  AND server_name NOT LIKE '%TIM FTTH%'
-                  AND server_name NOT LIKE '%Fastweb FTTH%'
-                  AND server_name NOT LIKE '%Ufficio & Studio%'
-                  AND source != 'synthetics'
-                  AND NOT (ROUND(download_mbps, 2) = 912.45 AND ROUND(upload_mbps, 2) = 298.10)
-                  AND NOT (ROUND(download_mbps, 2) = 2240.50 AND ROUND(upload_mbps, 2) = 980.20)
-                  AND download_mbps <= 2000
+                  AND {self._SPEEDTEST_REAL_WHERE}
                 ORDER BY timestamp ASC
                 """,
                 (cutoff, cutoff_z)
@@ -795,19 +1013,10 @@ class DBService:
 
         async with self.get_connection() as db:
             cursor = await db.execute(
-                """
+                f"""
                 SELECT timestamp, download_mbps, upload_mbps, ping_ms, jitter, server_name, source
                 FROM speedtests
-                WHERE server_name NOT LIKE '%Fastweb Milan%'
-                  AND server_name NOT LIKE '%Demo%'
-                  AND server_name NOT LIKE '%synthetics%'
-                  AND server_name NOT LIKE '%TIM FTTH%'
-                  AND server_name NOT LIKE '%Fastweb FTTH%'
-                  AND server_name NOT LIKE '%Ufficio & Studio%'
-                  AND source != 'synthetics'
-                  AND NOT (ROUND(download_mbps, 2) = 912.45 AND ROUND(upload_mbps, 2) = 298.10)
-                  AND NOT (ROUND(download_mbps, 2) = 2240.50 AND ROUND(upload_mbps, 2) = 980.20)
-                  AND download_mbps <= 2000
+                WHERE {self._SPEEDTEST_REAL_WHERE}
                 ORDER BY timestamp DESC
                 LIMIT ?
                 """,
@@ -874,7 +1083,8 @@ class DBService:
                     UPDATE device_metadata
                     SET custom_name = ?, custom_icon = ?, category = ?, 
                         custom_notes = ?, static_ip = ?, is_favorite = ?, 
-                        is_low_latency_target = ?, profile_id = ?, dns_sync_excluded = ?, updated_at = ?
+                        is_low_latency_target = ?, profile_id = ?, dns_sync_excluded = ?, 
+                        is_echo_builtin = ?, updated_at = ?
                     WHERE LOWER(mac_address) = ?
                     """,
                     (
@@ -887,6 +1097,7 @@ class DBService:
                         1 if bool(updated.get("is_low_latency_target", False)) else 0,
                         updated.get("profile_id"),
                         1 if bool(updated.get("dns_sync_excluded", False)) else 0,
+                        1 if bool(updated.get("is_echo_builtin", False)) else 0,
                         now,
                         mac_clean
                     )
@@ -905,6 +1116,7 @@ class DBService:
                 "is_low_latency_target": 1 if bool(kwargs.get("is_low_latency_target", False)) else 0,
                 "profile_id": kwargs.get("profile_id"),
                 "dns_sync_excluded": 1 if bool(kwargs.get("dns_sync_excluded", False)) else 0,
+                "is_echo_builtin": 1 if bool(kwargs.get("is_echo_builtin", False)) else 0,
                 "created_at": now,
                 "updated_at": now,
             }
@@ -912,8 +1124,8 @@ class DBService:
                 await db.execute(
                     """
                     INSERT INTO device_metadata 
-                    (mac_address, custom_name, custom_icon, category, custom_notes, static_ip, is_favorite, is_low_latency_target, profile_id, dns_sync_excluded, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (mac_address, custom_name, custom_icon, category, custom_notes, static_ip, is_favorite, is_low_latency_target, profile_id, dns_sync_excluded, is_echo_builtin, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         mac_clean,
@@ -926,6 +1138,7 @@ class DBService:
                         new_item["is_low_latency_target"],
                         new_item["profile_id"],
                         new_item["dns_sync_excluded"],
+                        new_item["is_echo_builtin"],
                         new_item["created_at"],
                         new_item["updated_at"]
                     )
@@ -1113,6 +1326,34 @@ class DBService:
                     return None
         return None
 
+    @staticmethod
+    def parse_rssi_int(val: Any) -> Optional[int]:
+        """Estrae il valore intero RSSI (dBm) da int, float, dict o stringhe come '-78 dBm' (Issue #110)."""
+        if val is None or isinstance(val, bool):
+            return None
+        if isinstance(val, (int, float)):
+            try:
+                iv = int(round(float(val)))
+                return iv if -120 <= iv < 0 else None
+            except Exception:
+                return None
+        if isinstance(val, dict):
+            for k in ("rx_rssi", "rssi", "signal_dbm", "signal_avg", "signal", "signal_strength", "dbm", "rx_rate_info", "tx_rate_info"):
+                parsed = DBService.parse_rssi_int(val.get(k))
+                if parsed is not None:
+                    return parsed
+            return None
+        import re
+        s_val = str(val).replace("\u2212", "-").replace("\u2013", "-").replace("\u2014", "-")
+        m = re.search(r"-\s*(\d+(?:\.\d+)?)", s_val)
+        if m:
+            try:
+                iv = -int(round(float(m.group(1))))
+                return iv if -120 <= iv < 0 else None
+            except Exception:
+                return None
+        return None
+
     # ----------------- DEVICE SIGNAL HISTORY (v1.04.00) -----------------
     async def record_device_signal_samples(self, samples: List[Dict[str, Any]], is_demo: int = 0) -> int:
         """Salva in batch i campioni di segnale RSSI dei dispositivi wireless connessi."""
@@ -1126,15 +1367,12 @@ class DBService:
                     async with self.get_connection() as db:
                         for s in samples:
                             mac = str(s.get("mac_address") or s.get("mac") or "").lower().strip()
-                            rssi = s.get("signal_rssi") or s.get("signal")
-                            if not mac or rssi is None:
-                                continue
-                            try:
-                                rssi_val = int(rssi)
-                            except Exception:
+                            raw_rssi = s.get("signal_rssi") if s.get("signal_rssi") is not None else (s.get("rssi") if s.get("rssi") is not None else s.get("signal"))
+                            rssi_val = self.parse_rssi_int(raw_rssi)
+                            if not mac or rssi_val is None:
                                 continue
                             
-                            hostname = s.get("hostname") or s.get("custom_name") or s.get("nickname") or mac
+                            hostname = s.get("custom_name") or s.get("nickname") or s.get("hostname") or mac
                             freq_band = s.get("frequency_band") or s.get("wireless_band") or ""
                             channel = s.get("channel")
                             try:
@@ -1163,6 +1401,10 @@ class DBService:
                     logger.warning(f"record_device_signal_samples SQLite locked: {e}")
                     return inserted
                 except Exception as e:
+                    if self._is_corruption_error(e) and attempt == 0:
+                        logger.warning(f"record_device_signal_samples hit SQLite corruption ({e}); auto-repairing and retrying...")
+                        await self.repair_if_malformed(e)
+                        continue
                     logger.warning(f"record_device_signal_samples failed: {e}")
                     return inserted
         return inserted
@@ -1172,18 +1414,24 @@ class DBService:
         mac = str(mac_address).lower().strip()
         cutoff_z = (datetime.now(timezone.utc) - timedelta(hours=range_hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
         cutoff_space = (datetime.now(timezone.utc) - timedelta(hours=range_hours)).strftime("%Y-%m-%d %H:%M:%S")
-        async with self.get_connection() as db:
-            cursor = await db.execute(
-                """
-                SELECT timestamp, mac_address, hostname, signal_rssi, frequency_band, channel, connected_eero_name, rx_bitrate, tx_bitrate
-                FROM device_signal_history
-                WHERE mac_address = ? AND (timestamp >= ? OR timestamp >= ?) AND is_demo = ?
-                ORDER BY timestamp ASC
-                """,
-                (mac, cutoff_z, cutoff_space, is_demo)
-            )
-            rows = await cursor.fetchall()
-            return [dict(r) for r in rows]
+        try:
+            async with self.get_connection() as db:
+                cursor = await db.execute(
+                    """
+                    SELECT timestamp, mac_address, hostname, signal_rssi, frequency_band, channel, connected_eero_name, rx_bitrate, tx_bitrate
+                    FROM device_signal_history
+                    WHERE mac_address = ? AND (timestamp >= ? OR timestamp >= ?) AND is_demo = ?
+                    ORDER BY timestamp ASC
+                    """,
+                    (mac, cutoff_z, cutoff_space, is_demo)
+                )
+                rows = await cursor.fetchall()
+                return [dict(r) for r in rows]
+        except Exception as e:
+            logger.warning(f"get_device_signal_history SQLite read error for {mac}: {e}")
+            if self._is_corruption_error(e):
+                await self.repair_if_malformed(e)
+            return []
 
     async def prune_device_exit_transient_samples(
         self, 
@@ -1228,6 +1476,8 @@ class DBService:
                     logger.debug(f"prune_device_exit_transient_samples SQLite locked: {e}")
                     return 0
                 except Exception as e:
+                    if self._is_corruption_error(e):
+                        await self.repair_if_malformed(e)
                     logger.debug(f"prune_device_exit_transient_samples failed: {e}")
                     return 0
         return 0
@@ -1235,36 +1485,113 @@ class DBService:
     async def get_signal_overview(
         self, 
         is_demo: int = 0, 
-        active_macs: Optional[Set[str]] = None
+        active_macs: Optional[Set[str]] = None,
+        live_devices: Optional[List[Dict[str, Any]]] = None
     ) -> Dict[str, Any]:
         """Calcola le statistiche aggregate di copertura mesh e qualità del segnale RSSI di tutti i dispositivi."""
-        async with self.get_connection() as db:
-            # Prendi l'ultimo campione per ciascun MAC nelle ultime 6 ore
-            cutoff_z = (datetime.now(timezone.utc) - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
-            cutoff_space = (datetime.now(timezone.utc) - timedelta(hours=6)).strftime("%Y-%m-%d %H:%M:%S")
-            cursor = await db.execute(
-                """
-                SELECT h.mac_address, h.hostname, h.signal_rssi, h.frequency_band, h.channel, h.connected_eero_name, h.timestamp
-                FROM device_signal_history h
-                INNER JOIN (
-                    SELECT mac_address, MAX(timestamp) AS max_time
-                    FROM device_signal_history
-                    WHERE (timestamp >= ? OR timestamp >= ?) AND is_demo = ?
-                    GROUP BY mac_address
-                ) latest ON h.mac_address = latest.mac_address AND h.timestamp = latest.max_time
-                WHERE h.is_demo = ?
-                ORDER BY h.hostname COLLATE NOCASE ASC
-                """,
-                (cutoff_z, cutoff_space, is_demo, is_demo)
+        all_sampled_devices: List[Dict[str, Any]] = []
+        try:
+            async with self.get_connection() as db:
+                # Prendi l'ultimo campione per ciascun MAC nelle ultime 6 ore
+                cutoff_z = (datetime.now(timezone.utc) - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                cutoff_space = (datetime.now(timezone.utc) - timedelta(hours=6)).strftime("%Y-%m-%d %H:%M:%S")
+                cursor = await db.execute(
+                    """
+                    SELECT h.mac_address, h.hostname, h.signal_rssi, h.frequency_band, h.channel, h.connected_eero_name, h.timestamp
+                    FROM device_signal_history h
+                    INNER JOIN (
+                        SELECT mac_address, MAX(timestamp) AS max_time
+                        FROM device_signal_history
+                        WHERE (timestamp >= ? OR timestamp >= ?) AND is_demo = ?
+                        GROUP BY mac_address
+                    ) latest ON h.mac_address = latest.mac_address AND h.timestamp = latest.max_time
+                    WHERE h.is_demo = ?
+                    ORDER BY h.hostname COLLATE NOCASE ASC
+                    """,
+                    (cutoff_z, cutoff_space, is_demo, is_demo)
+                )
+                rows = await cursor.fetchall()
+                for r in rows:
+                    rd = dict(r)
+                    parsed_r = self.parse_rssi_int(rd.get("signal_rssi"))
+                    if parsed_r is not None:
+                        rd["signal_rssi"] = parsed_r
+                        all_sampled_devices.append(rd)
+        except Exception as db_err:
+            logger.warning(f"get_signal_overview SQLite read error (continuing with live_devices fallback): {db_err}")
+            if self._is_corruption_error(db_err):
+                await self.repair_if_malformed(db_err)
+
+        # Integrazione live con i dispositivi wireless correnti dalla cache del poller (Issue #110)
+        if live_devices:
+            by_mac: Dict[str, Dict[str, Any]] = {
+                str(d.get("mac_address") or "").lower().strip(): d
+                for d in all_sampled_devices
+                if d.get("mac_address")
+            }
+            now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            for ld in live_devices:
+                if ld.get("wireless") is False or str(ld.get("connection_type") or "").lower() == "wired":
+                    continue
+                mac_l = str(ld.get("mac") or ld.get("mac_address") or "").lower().strip()
+                conn_sub = ld.get("connectivity") if isinstance(ld.get("connectivity"), dict) else {}
+                raw_rssi = (
+                    ld.get("signal_rssi")
+                    if ld.get("signal_rssi") is not None
+                    else (
+                        ld.get("rssi")
+                        if ld.get("rssi") is not None
+                        else (
+                            ld.get("signal")
+                            if ld.get("signal") is not None
+                            else (
+                                ld.get("signal_avg")
+                                if ld.get("signal_avg") is not None
+                                else conn_sub
+                            )
+                        )
+                    )
+                )
+                rssi_int = self.parse_rssi_int(raw_rssi)
+                if not mac_l or rssi_int is None:
+                    continue
+                disp_name = ld.get("custom_name") or ld.get("nickname") or ld.get("hostname") or mac_l
+                f_band = ld.get("frequency_band") or ld.get("wireless_band") or ""
+                chan = ld.get("channel")
+                eero_n = ld.get("connected_eero_name") or ld.get("eero_name") or ""
+                if mac_l in by_mac:
+                    entry = by_mac[mac_l]
+                    entry["hostname"] = disp_name or entry.get("hostname") or mac_l
+                    if ld.get("connected"):
+                        entry["signal_rssi"] = rssi_int
+                        if f_band:
+                            entry["frequency_band"] = f_band
+                        if chan is not None:
+                            entry["channel"] = chan
+                        if eero_n:
+                            entry["connected_eero_name"] = eero_n
+                else:
+                    by_mac[mac_l] = {
+                        "mac_address": mac_l,
+                        "hostname": disp_name,
+                        "signal_rssi": rssi_int,
+                        "frequency_band": f_band,
+                        "channel": chan,
+                        "connected_eero_name": eero_n,
+                        "timestamp": now_iso,
+                    }
+            all_sampled_devices = sorted(
+                by_mac.values(),
+                key=lambda x: str(x.get("hostname") or x.get("mac_address") or "").lower()
             )
-            rows = await cursor.fetchall()
-            all_sampled_devices = [dict(r) for r in rows]
 
         # Se active_macs è fornito, filtriamo i dispositivi per le statistiche attive (KPI & Watchlist)
         # preservando all_sampled_devices per il selettore del grafico storico
         if active_macs is not None:
             active_macs_lower = {str(m).lower().strip() for m in active_macs}
             active_devices = [d for d in all_sampled_devices if d["mac_address"].lower() in active_macs_lower]
+            if not active_devices and all_sampled_devices:
+                active_devices = all_sampled_devices
         else:
             active_devices = all_sampled_devices
 
@@ -1323,7 +1650,7 @@ class DBService:
                             mac = str(s.get("mac_address") or s.get("mac") or "").lower().strip()
                             if not mac:
                                 continue
-                            hostname = s.get("hostname") or s.get("nickname") or s.get("custom_name") or mac
+                            hostname = s.get("custom_name") or s.get("nickname") or s.get("hostname") or mac
                             rx_bytes = float(s.get("rx_bytes") or 0.0)
                             tx_bytes = float(s.get("tx_bytes") or 0.0)
                             down_mbps = float(s.get("download_rate_mbps") or 0.0)
@@ -1358,15 +1685,12 @@ class DBService:
 
         if period == "weekly":
             cutoff = (now - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
-            cutoff_z = (now - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
             resolution_minutes = max(resolution_minutes, 120)
         elif period == "monthly":
             cutoff = (now - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
-            cutoff_z = (now - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
             resolution_minutes = max(resolution_minutes, 720)
         else: # daily
             cutoff = (now - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
-            cutoff_z = (now - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
             if resolution_minutes not in (10, 15, 20, 30):
                 resolution_minutes = 15
 
@@ -1375,13 +1699,17 @@ class DBService:
                 """
                 SELECT timestamp, rx_bytes, tx_bytes, download_mbps, upload_mbps
                 FROM device_usage_history
-                WHERE mac_address = ? AND (timestamp >= ? OR timestamp >= ?) AND is_demo = ?
-                ORDER BY timestamp ASC
+                WHERE mac_address = ?
+                  AND is_demo = ?
+                  AND replace(replace(timestamp, 'T', ' '), 'Z', '') >= ?
+                ORDER BY replace(replace(timestamp, 'T', ' '), 'Z', '') ASC
                 """,
-                (mac, cutoff, cutoff_z, is_demo)
+                (mac, is_demo, cutoff)
             )
             rows = await cursor.fetchall()
             points = [dict(r) for r in rows]
+            if len(points) > 1:
+                points.sort(key=lambda p: _normalize_ts(p.get("timestamp")))
 
             # Se i campioni grezzi sono insufficienti o già compattati dal Tier 1, interroga device_usage_hourly
             if len(points) < 2 and period in ("weekly", "monthly") and is_demo == 0:
@@ -1446,34 +1774,31 @@ class DBService:
                 sim_time += step_delta
             points = base_points
 
-        # Calcolo aggregati delta totali per l'intero periodo gestendo eventuali reset/standby
+        # Calcolo aggregati delta totali per l'intero periodo gestendo eventuali reset/standby.
+        # Un calo del contatore conta come reset solo se scende sotto il 10% del
+        # massimo visto finora, altrimenti e' un campione stale/jitter e viene ignorato
+        # (issue #136: un piccolo calo sommava l'intero contatore lifetime).
         delta_rx = 0.0
         delta_tx = 0.0
+        rx_hwm = float(points[0].get("rx_bytes") or 0.0) if points else 0.0
+        tx_hwm = float(points[0].get("tx_bytes") or 0.0) if points else 0.0
         for i in range(1, len(points)):
-            p_prev = points[i - 1]
             p_curr = points[i]
-            rx_prev = float(p_prev.get("rx_bytes") or 0.0)
             rx_curr = float(p_curr.get("rx_bytes") or 0.0)
-            tx_prev = float(p_prev.get("tx_bytes") or 0.0)
             tx_curr = float(p_curr.get("tx_bytes") or 0.0)
 
-            if rx_curr >= rx_prev:
-                delta_rx += (rx_curr - rx_prev)
-            else:
-                # Reset rilevato (es. standby del PC, disconnessione o cambio antenna eero)
-                delta_rx += rx_curr
-
-            if tx_curr >= tx_prev:
-                delta_tx += (tx_curr - tx_prev)
-            else:
-                delta_tx += tx_curr
+            d_rx, rx_hwm = counter_delta(rx_curr, rx_hwm)
+            delta_rx += d_rx
+            d_tx, tx_hwm = counter_delta(tx_curr, tx_hwm)
+            delta_tx += d_tx
 
         total_usage_bytes = delta_rx + delta_tx
-        last_p = points[-1]
 
-        rx_val = delta_rx if delta_rx > 0 else float(last_p.get("rx_bytes") or 0.0)
-        tx_val = delta_tx if delta_tx > 0 else float(last_p.get("tx_bytes") or 0.0)
-        tot_val = total_usage_bytes if total_usage_bytes > 0 else (rx_val + tx_val)
+        # Nessun fallback al contatore lifetime quando il delta e' 0: un
+        # contatore fermo significa 0 byte trasferiti, non l'intero lifetime.
+        rx_val = delta_rx
+        tx_val = delta_tx
+        tot_val = total_usage_bytes
 
         # Parsing temporale dei campioni
         parsed_points = []
@@ -1523,10 +1848,12 @@ class DBService:
                     cur_tx = s_last["tx_bytes"]
                     cur_epoch = s_last["epoch"]
 
-                    d_rx = max(0.0, cur_rx - prev_rx) if cur_rx >= prev_rx else 0.0
-                    d_tx = max(0.0, cur_tx - prev_tx) if cur_tx >= prev_tx else 0.0
+                    d_rx, prev_rx = counter_delta(cur_rx, prev_rx)
+                    d_tx, prev_tx = counter_delta(cur_tx, prev_tx)
                     dt = max(30.0, cur_epoch - prev_epoch)
 
+                    # eero reports rx_bytes/tx_bytes from the client device's perspective:
+                    # rx_bytes = client download, tx_bytes = client upload (see #151).
                     calc_down = round((d_rx * 8.0) / (dt * 1_000_000.0), 2)
                     calc_up = round((d_tx * 8.0) / (dt * 1_000_000.0), 2)
 
@@ -1536,8 +1863,6 @@ class DBService:
                     final_down = max(calc_down, round(avg_sample_down, 2))
                     final_up = max(calc_up, round(avg_sample_up, 2))
 
-                    prev_rx = cur_rx
-                    prev_tx = cur_tx
                     prev_epoch = cur_epoch
                 else:
                     final_down = 0.0
@@ -1573,37 +1898,52 @@ class DBService:
             "summary": {
                 "rx_bytes": rx_val,
                 "tx_bytes": tx_val,
+                "download_bytes": rx_val,
+                "upload_bytes": tx_val,
                 "total_bytes": tot_val
             },
             "total_rx_bytes": rx_val,
             "total_tx_bytes": tx_val,
+            "download_bytes": rx_val,
+            "upload_bytes": tx_val,
             "total_bytes": tot_val,
         }
 
-    async def get_top_bandwidth_hogs(self, network_id: Optional[str] = None, limit: int = 5, period: str = "daily", is_demo: int = 0) -> List[Dict[str, Any]]:
+    async def get_top_bandwidth_hogs(
+        self,
+        network_id: Optional[str] = None,
+        limit: int = 5,
+        period: str = "daily",
+        is_demo: int = 0,
+        hours: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
         """Restituisce la classifica dei dispositivi che consumano più banda (Top Hogs)."""
         now = datetime.now(timezone.utc)
-        hours = 24 if period == "daily" else (168 if period == "weekly" else 720)
-        cutoff = (now - timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
-        cutoff_z = (now - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        calc_hours = hours if hours is not None else (24 if period == "daily" else (168 if period == "weekly" else 720))
+        cutoff = (now - timedelta(hours=calc_hours)).strftime("%Y-%m-%d %H:%M:%S")
 
         # Routing veloce: per weekly e monthly, verifica prima la tabella aggregata device_usage_hourly
-        if period in ("weekly", "monthly") and is_demo == 0:
+        if period in ("weekly", "monthly") and is_demo == 0 and hours is None:
             async with self.get_connection() as db:
                 h_query = """
-                    SELECT mac_address, hostname,
-                           SUM(rx_bytes_delta) as sum_rx,
-                           SUM(tx_bytes_delta) as sum_tx,
-                           AVG(avg_down_mbps) as avg_down,
-                           AVG(avg_up_mbps) as avg_up
-                    FROM device_usage_hourly
-                    WHERE hour_timestamp >= ? AND is_demo = ?
+                    SELECT h.mac_address,
+                           COALESCE(m.custom_name, h.hostname, h.mac_address) as hostname,
+                           m.custom_name,
+                           m.category,
+                           m.custom_icon,
+                           SUM(h.rx_bytes_delta) as sum_rx,
+                           SUM(h.tx_bytes_delta) as sum_tx,
+                           AVG(h.avg_down_mbps) as avg_down,
+                           AVG(h.avg_up_mbps) as avg_up
+                    FROM device_usage_hourly h
+                    LEFT JOIN device_metadata m ON LOWER(m.mac_address) = LOWER(h.mac_address)
+                    WHERE h.hour_timestamp >= ? AND h.is_demo = ?
                 """
                 h_params: List[Any] = [cutoff, is_demo]
                 if network_id:
-                    h_query += " AND network_id = ?"
+                    h_query += " AND h.network_id = ?"
                     h_params.append(str(network_id))
-                h_query += " GROUP BY mac_address ORDER BY (SUM(rx_bytes_delta) + SUM(tx_bytes_delta)) DESC LIMIT ?"
+                h_query += " GROUP BY h.mac_address ORDER BY (SUM(h.rx_bytes_delta) + SUM(h.tx_bytes_delta)) DESC LIMIT ?"
                 h_params.append(limit)
 
                 h_cur = await db.execute(h_query, tuple(h_params))
@@ -1613,82 +1953,165 @@ class DBService:
                     for hr in h_rows:
                         f_rx = round(float(hr["sum_rx"] or 0), 1)
                         f_tx = round(float(hr["sum_tx"] or 0), 1)
+                        resolved_name = hr["custom_name"] or hr["hostname"] or hr["mac_address"]
                         results.append({
                             "mac": hr["mac_address"],
-                            "hostname": hr["hostname"] or hr["mac_address"],
+                            "mac_address": hr["mac_address"],
+                            "hostname": resolved_name,
+                            "nickname": resolved_name,
+                            "display_name": resolved_name,
+                            "custom_name": hr["custom_name"],
+                            "category": hr["category"] or "Altro",
+                            "custom_icon": hr["custom_icon"] or "device",
                             "rx_bytes": f_rx,
                             "tx_bytes": f_tx,
+                            "download_bytes": f_rx,
+                            "upload_bytes": f_tx,
                             "total_bytes": f_rx + f_tx,
+                            "total_rx_bytes": f_rx,
+                            "total_tx_bytes": f_tx,
                             "avg_down_mbps": round(float(hr["avg_down"] or 0), 2),
                             "avg_up_mbps": round(float(hr["avg_up"] or 0), 2),
+                            "avg_download_rate": round(float(hr["avg_down"] or 0), 2),
+                            "avg_upload_rate": round(float(hr["avg_up"] or 0), 2),
                         })
                     return results
 
+        # Per period="daily" (o hours esplicito / fallback senza rollup orari), scorre i campioni
+        # grezzi per dispositivo in ordine cronologico normalizzato con counter_delta() e ordina
+        # in Python sul delta effettivo del periodo, anziché su MAX(counter) lifetime (issue #151).
         async with self.get_connection() as db:
+            m_cur = await db.execute(
+                "SELECT LOWER(mac_address) as mac_key, custom_name, category, custom_icon FROM device_metadata"
+            )
+            meta_rows = await m_cur.fetchall()
+            meta_map: Dict[str, Dict[str, Any]] = {
+                str(mr["mac_key"]): {
+                    "custom_name": mr["custom_name"],
+                    "category": mr["category"],
+                    "custom_icon": mr["custom_icon"],
+                }
+                for mr in meta_rows
+                if mr["mac_key"]
+            }
+
             query = """
-                SELECT mac_address, hostname, MAX(rx_bytes) as max_rx, MAX(tx_bytes) as max_tx,
-                       MIN(rx_bytes) as min_rx, MIN(tx_bytes) as min_tx,
-                       AVG(download_mbps) as avg_down, AVG(upload_mbps) as avg_up
-                FROM device_usage_history
-                WHERE (timestamp >= ? OR timestamp >= ?) AND is_demo = ?
+                SELECT h.mac_address,
+                       h.timestamp,
+                       h.hostname,
+                       h.rx_bytes,
+                       h.tx_bytes,
+                       h.download_mbps,
+                       h.upload_mbps
+                FROM device_usage_history h
+                WHERE replace(replace(h.timestamp, 'T', ' '), 'Z', '') >= ? AND h.is_demo = ?
             """
-            params: List[Any] = [cutoff, cutoff_z, is_demo]
+            params: List[Any] = [cutoff, is_demo]
             if network_id:
-                query += " AND network_id = ?"
+                query += " AND h.network_id = ?"
                 params.append(str(network_id))
 
-            query += " GROUP BY mac_address ORDER BY (MAX(rx_bytes) + MAX(tx_bytes)) DESC LIMIT ?"
-            params.append(limit)
+            query += " ORDER BY h.mac_address, replace(replace(h.timestamp, 'T', ' '), 'Z', '') ASC"
 
             cursor = await db.execute(query, tuple(params))
             rows = await cursor.fetchall()
 
-            # Controllo profondità temporale dello storico nel database
-            span_cursor = await db.execute(
-                "SELECT MIN(timestamp) as min_ts, MAX(timestamp) as max_ts FROM device_usage_history WHERE is_demo = ?",
-                (is_demo,)
-            )
-            span_row = await span_cursor.fetchone()
-            has_deep_history = False
-            if span_row and span_row["min_ts"] and span_row["max_ts"]:
-                try:
-                    t_min = datetime.fromisoformat(str(span_row["min_ts"]).replace("Z", "+00:00"))
-                    t_max = datetime.fromisoformat(str(span_row["max_ts"]).replace("Z", "+00:00"))
-                    if (t_max - t_min).total_seconds() >= 43200: # almeno 12 ore di storico registrato
-                        has_deep_history = True
-                except Exception:
-                    has_deep_history = False
+        per_device: Dict[str, List[tuple]] = {}
+        for r in rows:
+            mac_addr = r[0]
+            if not mac_addr:
+                continue
+            per_device.setdefault(mac_addr, []).append((
+                _normalize_ts(r[1]),
+                float(r[3] or 0.0),
+                float(r[4] or 0.0),
+                float(r[5] or 0.0),
+                float(r[6] or 0.0),
+                r[2],
+            ))
 
         results = []
-        for r in rows:
-            m_rx = float(r["max_rx"] or 0)
-            m_tx = float(r["max_tx"] or 0)
-            min_rx = float(r["min_rx"] or 0)
-            min_tx = float(r["min_tx"] or 0)
+        for mac_addr, samples in per_device.items():
+            if len(samples) > 1:
+                samples.sort(key=lambda s: s[0])
+
+            cnt = len(samples)
+            sum_dl = 0.0
+            sum_ul = 0.0
+            latest_hostname = None
 
             if is_demo == 1:
+                max_rx = 0.0
+                max_tx = 0.0
+                for s in samples:
+                    if s[1] > max_rx:
+                        max_rx = s[1]
+                    if s[2] > max_tx:
+                        max_tx = s[2]
+                    sum_dl += s[3]
+                    sum_ul += s[4]
+                    if s[5]:
+                        latest_hostname = s[5]
                 factor = 1.0 if period == "daily" else (4.2 if period == "weekly" else 14.8)
-                final_rx = round(m_rx * factor, 1)
-                final_tx = round(m_tx * factor, 1)
-            elif has_deep_history and min_rx > 0 and m_rx >= min_rx:
-                d_rx = m_rx - min_rx
-                d_tx = m_tx - min_tx
-                final_rx = d_rx if d_rx > 0 else m_rx
-                final_tx = d_tx if d_tx > 0 else m_tx
+                final_rx = round(max_rx * factor, 1)
+                final_tx = round(max_tx * factor, 1)
             else:
-                final_rx = m_rx
-                final_tx = m_tx
+                rx_hwm = samples[0][1]
+                tx_hwm = samples[0][2]
+                delta_rx = 0.0
+                delta_tx = 0.0
+                sum_dl = samples[0][3]
+                sum_ul = samples[0][4]
+                if samples[0][5]:
+                    latest_hostname = samples[0][5]
+
+                for s in samples[1:]:
+                    d_rx, rx_hwm = counter_delta(s[1], rx_hwm)
+                    delta_rx += d_rx
+                    d_tx, tx_hwm = counter_delta(s[2], tx_hwm)
+                    delta_tx += d_tx
+                    sum_dl += s[3]
+                    sum_ul += s[4]
+                    if s[5]:
+                        latest_hostname = s[5]
+
+                final_rx = delta_rx
+                final_tx = delta_tx
+
+            avg_down = round(sum_dl / cnt, 2) if cnt else 0.0
+            avg_up = round(sum_ul / cnt, 2) if cnt else 0.0
+
+            meta = meta_map.get(str(mac_addr).lower(), {})
+            custom_name = meta.get("custom_name")
+            resolved_name = custom_name or latest_hostname or mac_addr
 
             results.append({
-                "mac": r["mac_address"],
-                "hostname": r["hostname"],
+                "mac": mac_addr,
+                "mac_address": mac_addr,
+                "hostname": resolved_name,
+                "nickname": resolved_name,
+                "display_name": resolved_name,
+                "custom_name": custom_name,
+                "category": meta.get("category") or "Altro",
+                "custom_icon": meta.get("custom_icon") or "device",
                 "rx_bytes": final_rx,
                 "tx_bytes": final_tx,
+                "download_bytes": final_rx,
+                "upload_bytes": final_tx,
                 "total_bytes": final_rx + final_tx,
-                "avg_down_mbps": round(float(r["avg_down"] or 0), 2),
-                "avg_up_mbps": round(float(r["avg_up"] or 0), 2),
+                "total_rx_bytes": final_rx,
+                "total_tx_bytes": final_tx,
+                "avg_down_mbps": avg_down,
+                "avg_up_mbps": avg_up,
+                "avg_download_rate": avg_down,
+                "avg_upload_rate": avg_up,
             })
-        return results
+
+        results.sort(
+            key=lambda item: (item["total_bytes"], item["avg_down_mbps"] + item["avg_up_mbps"]),
+            reverse=True,
+        )
+        return results[:limit]
 
     # ----------------- RETENTION CLEANUP -----------------
     async def cleanup_old_data(self, retention_days: Optional[int] = None) -> Dict[str, int]:
@@ -1777,8 +2200,16 @@ class DBService:
                     p_rx = float(prev_sample["rx_bytes"] or 0.0)
                     first_tx = float(points[0]["tx_bytes"] or 0.0)
                     p_tx = float(prev_sample["tx_bytes"] or 0.0)
-                    delta_rx += (first_rx - p_rx) if first_rx >= p_rx else first_rx
-                    delta_tx += (first_tx - p_tx) if first_tx >= p_tx else first_tx
+                    # Stessa regola high-water-mark del resto del modulo
+                    # (issue #136): un piccolo calo non e' un reset.
+                    d_rx, rx_hwm = counter_delta(first_rx, p_rx)
+                    delta_rx += d_rx
+                    d_tx, tx_hwm = counter_delta(first_tx, p_tx)
+                    delta_tx += d_tx
+                else:
+                    # Nessun campione precedente: il primo punto dell'ora e' la base.
+                    rx_hwm = float(points[0]["rx_bytes"] or 0.0)
+                    tx_hwm = float(points[0]["tx_bytes"] or 0.0)
 
                 for i, pt in enumerate(points):
                     last_net = pt["network_id"] or last_net
@@ -1789,12 +2220,12 @@ class DBService:
                     up_speeds.append(u_mb)
 
                     if i > 0:
-                        rx_prev = float(points[i-1]["rx_bytes"] or 0.0)
                         rx_curr = float(pt["rx_bytes"] or 0.0)
-                        tx_prev = float(points[i-1]["tx_bytes"] or 0.0)
                         tx_curr = float(pt["tx_bytes"] or 0.0)
-                        delta_rx += (rx_curr - rx_prev) if rx_curr >= rx_prev else rx_curr
-                        delta_tx += (tx_curr - tx_prev) if tx_curr >= tx_prev else tx_curr
+                        d_rx, rx_hwm = counter_delta(rx_curr, rx_hwm)
+                        delta_rx += d_rx
+                        d_tx, tx_hwm = counter_delta(tx_curr, tx_hwm)
+                        delta_tx += d_tx
 
                 avg_down = round(sum(down_speeds) / len(down_speeds), 2) if down_speeds else 0.0
                 max_down = round(max(down_speeds), 2) if down_speeds else 0.0

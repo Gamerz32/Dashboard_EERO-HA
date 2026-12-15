@@ -1,17 +1,21 @@
+import asyncio
+import json
 import logging
 import secrets
 import string
-from typing import Optional
+from typing import Optional, Dict, Any, List
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.i18n import log_event, tr
-from app.routers.dependencies import require_permission
+from app.routers.dependencies import require_admin, require_permission
 
 from app.services.db import db_service
 from app.services.eero_client import eero_client, EERO_API_BASE
 from app.services.poller import background_poller
+from app.services.public_ip import public_ip_service
 from app.services.qrcode_gen import generate_wifi_qr_code
 
 logger = logging.getLogger(__name__)
@@ -35,7 +39,7 @@ class AdvancedSettingsRequest(BaseModel):
     band_steering_enabled: Optional[bool] = None
 
 
-@router.get("/overview")
+@router.get("/overview", dependencies=[Depends(require_permission("view_topology"))])
 async def get_network_overview():
     """Restituisce lo stato generale WAN, Health Score e nodi mesh dalla cache RAM (0ms)."""
     cached = background_poller.get_cached_state()
@@ -45,7 +49,19 @@ async def get_network_overview():
     }
 
 
-@router.get("/health-breakdown")
+@router.get("/public-ip", dependencies=[Depends(require_permission("view_topology"))])
+async def get_public_ip(refresh: bool = False):
+    """IP pubblico reale e rilevamento doppio NAT / CGNAT anche dietro modem/router dell'ISP (Issue #115)."""
+    network = background_poller.get_cached_state().get("network") or {}
+    data = await public_ip_service.resolve(
+        network.get("public_ip"),
+        force=refresh,
+        cloud_public_ip=network.get("cloud_public_ip"),
+    )
+    return {"status": "success", "data": data}
+
+
+@router.get("/health-breakdown", dependencies=[Depends(require_permission("view_topology"))])
 async def get_health_breakdown():
     """Restituisce il dettaglio diagnostico completo e i 4 pilastri dello Health Score (Issue #15)."""
     cached = background_poller.get_cached_state()
@@ -58,7 +74,7 @@ async def get_health_breakdown():
     }
 
 
-@router.get("/diagnostics/iot-anomalies")
+@router.get("/diagnostics/iot-anomalies", dependencies=[Depends(require_permission("view_topology"))])
 async def get_iot_night_anomalies(limit: int = 50, days: int = 7):
     """Restituisce le anomalie di traffico notturno registrate per apparati IoT (v1.6.0 Modulo 1)."""
     try:
@@ -83,7 +99,7 @@ async def get_iot_night_anomalies(limit: int = 50, days: int = 7):
         return {"status": "error", "message": str(e), "data": []}
 
 
-@router.post("/refresh")
+@router.post("/refresh", dependencies=[Depends(require_permission("action_manage_rules"))])
 async def force_network_refresh():
     """Forza il poller a effettuare una lettura immediata e aggiornare la cache RAM."""
     try:
@@ -99,7 +115,7 @@ async def force_network_refresh():
         return {"status": "error", "message": str(e)}
 
 
-@router.get("/debug-raw")
+@router.get("/debug-raw", dependencies=[Depends(require_permission("__admin__"))])
 async def get_debug_raw():
     """Diagnostica: recupera i campi raw completi restituiti da eero per capire come vengono forniti i dati."""
     import httpx
@@ -157,7 +173,7 @@ async def get_debug_raw():
         return {"status": "error", "error": str(e)}
 
 
-@router.get("/eeros")
+@router.get("/eeros", dependencies=[Depends(require_permission("view_topology"))])
 async def get_mesh_nodes():
     """Restituisce l'elenco e lo stato dei singoli nodi eero mesh."""
     try:
@@ -212,7 +228,7 @@ async def toggle_all_leds(payload: ToggleLEDRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/guest")
+@router.get("/guest", dependencies=[Depends(require_permission("view_guest_wifi"))])
 async def get_guest_network():
     """Restituisce le impostazioni della rete ospiti e il QR Code Wi-Fi generato."""
     try:
@@ -273,7 +289,7 @@ async def update_guest_network(payload: GuestNetworkRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/guest/generate-password")
+@router.post("/guest/generate-password", dependencies=[Depends(require_permission("action_toggle_guest"))])
 async def generate_random_guest_password():
     """Genera una password sicura e memorabile per gli ospiti."""
     alphabet = string.ascii_letters + string.digits + "!@#$%^&*"
@@ -282,7 +298,7 @@ async def generate_random_guest_password():
     return {"status": "success", "password": password}
 
 
-@router.get("/advanced")
+@router.get("/advanced", dependencies=[Depends(require_permission("view_rules"))])
 async def get_advanced_settings():
     """Restituisce lo stato delle impostazioni avanzate di rete (IPv6, UPnP, Band Steering)."""
     try:
@@ -298,7 +314,7 @@ async def get_advanced_settings():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/advanced")
+@router.post("/advanced", dependencies=[Depends(require_permission("action_manage_rules"))])
 async def update_advanced_settings(payload: AdvancedSettingsRequest):
     """Aggiorna le impostazioni avanzate di rete."""
     try:
@@ -317,7 +333,7 @@ class SwitchNetworkRequest(BaseModel):
     network_id: str = Field(..., description="ID della rete eero verso cui effettuare lo switch")
 
 
-@router.get("/list")
+@router.get("/list", dependencies=[Depends(require_permission("view_topology"))])
 async def list_available_networks():
     """Restituisce l'elenco di tutte le reti mesh eero associate all'account (Issue #22)."""
     try:
@@ -339,7 +355,7 @@ async def list_available_networks():
         }
 
 
-@router.post("/switch")
+@router.post("/switch", dependencies=[Depends(require_permission("__admin__"))])
 async def switch_network(payload: SwitchNetworkRequest):
     """Hot-swap immediato della rete eero attiva con refresh istantaneo della cache RAM."""
     try:
@@ -359,35 +375,109 @@ async def switch_network(payload: SwitchNetworkRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.get("/top-hogs")
+@router.get("/top-hogs", dependencies=[Depends(require_permission("view_topology"))])
 async def get_top_bandwidth_hogs(limit: int = 5, period: str = "daily"):
     """Classifica dei dispositivi che hanno consumato più banda (Top Hogs) - v1.5.0 Insights Suite."""
     try:
         curr_net = eero_client.current_network_id
         is_demo_flag = 1 if getattr(eero_client, "is_demo_mode", False) else 0
-        hogs = await db_service.get_top_bandwidth_hogs(network_id=curr_net, limit=limit, period=period, is_demo=is_demo_flag)
+        raw_hogs = await db_service.get_top_bandwidth_hogs(network_id=curr_net, limit=limit, period=period, is_demo=is_demo_flag)
+        hogs = []
         
         # Fallback dai dispositivi attualmente in cache se lo storico è ancora scarso
-        if not hogs:
+        if not raw_hogs:
             cached_devs = background_poller.cached_devices or []
             demo_factor = 1.0 if (period == "daily" or not is_demo_flag) else (4.2 if period == "weekly" else 14.8)
             sorted_devs = sorted(
                 cached_devs,
                 key=lambda d: float(d.get("rx_bytes") or 0) + float(d.get("tx_bytes") or 0),
                 reverse=True
-            )[:limit]
+            )
             for d in sorted_devs:
                 rx_b = round(float(d.get("rx_bytes") or 0) * demo_factor, 1)
                 tx_b = round(float(d.get("tx_bytes") or 0) * demo_factor, 1)
+                tot_b = rx_b + tx_b
+                avg_dl = float(d.get("download_rate_mbps") or 0)
+                avg_ul = float(d.get("upload_rate_mbps") or 0)
+                if tot_b < 1024 and avg_dl <= 0 and avg_ul <= 0:
+                    continue
+                d_name = d.get("custom_name") or d.get("nickname") or d.get("hostname") or d.get("mac")
                 hogs.append({
                     "mac": d.get("mac"),
-                    "hostname": d.get("nickname") or d.get("hostname") or d.get("mac"),
+                    "mac_address": d.get("mac"),
+                    "nickname": d_name,
+                    "hostname": d_name,
+                    "display_name": d_name,
+                    "custom_name": d.get("custom_name"),
+                    "category": d.get("category") or "Altro",
+                    "custom_icon": d.get("custom_icon") or "device",
+                    "ip": d.get("ip"),
                     "rx_bytes": rx_b,
                     "tx_bytes": tx_b,
-                    "total_bytes": rx_b + tx_b,
-                    "avg_down_mbps": float(d.get("download_rate_mbps") or 0),
-                    "avg_up_mbps": float(d.get("upload_rate_mbps") or 0),
+                    "download_bytes": rx_b,
+                    "upload_bytes": tx_b,
+                    "total_bytes": tot_b,
+                    "avg_down_mbps": avg_dl,
+                    "avg_up_mbps": avg_ul,
                 })
+                if len(hogs) >= limit:
+                    break
+        else:
+            # Filtra i dispositivi < 1 KB (0 B nel periodo) come in /api/metrics/top-hogs (#151)
+            # senza ricadere nel fallback dei contatori lifetime.
+            cached_by_mac: Dict[str, Dict[str, Any]] = {}
+            for d in (background_poller.cached_devices or []):
+                m = str(d.get("mac") or d.get("mac_address") or "").lower().strip()
+                if m:
+                    cached_by_mac[m] = d
+
+            meta_by_mac = await db_service.get_all_device_metadata()
+
+            for h in raw_hogs:
+                rx_val = float(h.get("rx_bytes") or 0)
+                tx_val = float(h.get("tx_bytes") or 0)
+                tot_val = float(h.get("total_bytes") if h.get("total_bytes") is not None else (rx_val + tx_val))
+                if tot_val < 1024 and not is_demo_flag:
+                    continue
+                h.setdefault("download_bytes", rx_val)
+                h.setdefault("upload_bytes", tx_val)
+
+                m = str(h.get("mac") or "").lower().strip()
+                cached_dev = cached_by_mac.get(m)
+                meta = meta_by_mac.get(m)
+
+                best_name = None
+                if meta and meta.get("custom_name") and meta["custom_name"].strip():
+                    best_name = meta["custom_name"].strip()
+                elif cached_dev:
+                    best_name = (
+                        cached_dev.get("custom_name")
+                        or cached_dev.get("nickname")
+                        or cached_dev.get("hostname")
+                    )
+
+                if not best_name and h.get("hostname") and str(h.get("hostname")).lower() != m:
+                    best_name = h["hostname"]
+
+                final_name = best_name or h.get("hostname") or h.get("mac")
+                h["nickname"] = final_name
+                h["hostname"] = final_name
+                h["display_name"] = final_name
+
+                if cached_dev:
+                    if not h.get("category") or h.get("category") == "Altro":
+                        h["category"] = cached_dev.get("category") or (meta.get("category") if meta else "Altro")
+                    if not h.get("custom_icon") or h.get("custom_icon") == "device":
+                        h["custom_icon"] = cached_dev.get("custom_icon") or (meta.get("custom_icon") if meta else "device")
+                    if "ip" not in h:
+                        h["ip"] = cached_dev.get("ip")
+                elif meta:
+                    if not h.get("category") or h.get("category") == "Altro":
+                        h["category"] = meta.get("category") or "Altro"
+                    if not h.get("custom_icon") or h.get("custom_icon") == "device":
+                        h["custom_icon"] = meta.get("custom_icon") or "device"
+
+                hogs.append(h)
 
         return {
             "status": "success",
@@ -421,7 +511,7 @@ class DeleteNeighborMappingRequest(BaseModel):
     ip: str = Field(..., description="Indirizzo IP da rimuovere")
 
 
-@router.post("/enrichment/neighbors")
+@router.post("/enrichment/neighbors", dependencies=[Depends(require_permission("action_edit_devices"))])
 async def ingest_neighbor_mappings(
     payload: NeighborIngestRequest,
     _auth=Depends(require_permission("network_control"))
@@ -436,7 +526,7 @@ async def ingest_neighbor_mappings(
     return result
 
 
-@router.get("/enrichment/mappings")
+@router.get("/enrichment/mappings", dependencies=[Depends(require_permission("view_devices"))])
 async def get_discovered_mappings(limit: int = 500):
     """Restituisce l'elenco di tutti gli indirizzi IP scoperti e arricchiti via NDP / AdGuard."""
     rows = await db_service.get_all_discovered_ips_list(limit=limit)
@@ -447,7 +537,7 @@ async def get_discovered_mappings(limit: int = 500):
     }
 
 
-@router.delete("/enrichment/mappings")
+@router.delete("/enrichment/mappings", dependencies=[Depends(require_permission("action_edit_devices"))])
 async def delete_discovered_mapping(
     payload: DeleteNeighborMappingRequest,
     _auth=Depends(require_permission("network_control"))
@@ -461,7 +551,7 @@ async def delete_discovered_mapping(
     return {"status": "not_found", "message": tr("network.mapping_not_found")}
 
 
-@router.post("/enrichment/scan-adguard")
+@router.post("/enrichment/scan-adguard", dependencies=[Depends(require_permission("action_edit_devices"))])
 async def trigger_adguard_scan(
     _auth=Depends(require_permission("network_control"))
 ):
@@ -472,5 +562,189 @@ async def trigger_adguard_scan(
     from app.services.enrichment_service import enrichment_service
     res = await enrichment_service.scan_all_adguard_instances()
     return res
+
+
+# =========================================================================
+# v1.7.0 — IPv6 FIREWALL, PLACEMENT TEST, GUARDIAN VPN, SERIAL CLAIM & AI ASSISTANT
+# =========================================================================
+
+class IPv6FirewallRuleRequest(BaseModel):
+    mac: str = Field(..., description="MAC address del dispositivo destinatario")
+    device_name: Optional[str] = Field(None, description="Nome descrittivo del dispositivo")
+    protocol: str = Field("tcp", description="Protocollo (tcp, udp, both)")
+    ports: str = Field(..., description="Porta o range di porte (es. 443 o 8000-8080)")
+
+
+class PlacementTestRequest(BaseModel):
+    location: str = Field("New Node", description="Posizione del nodo da testare")
+
+
+class GuardianVPNRequest(BaseModel):
+    enabled: bool = Field(..., description="Attiva o disattiva Guardian VPN")
+
+
+class RegisterEeroNodeRequest(BaseModel):
+    serial: str = Field(..., description="Numero di serie del nodo eero")
+    location: str = Field("Living Room", description="Posizione/stanza assegnata al nodo")
+
+
+class AssistantPromptRequest(BaseModel):
+    prompt: str = Field(..., description="Domanda o comando diagnostico per eero AI Assistant")
+    stream: bool = Field(True, description="Se True, trasmette la risposta via Server-Sent Events (SSE)")
+
+
+@router.get("/ipv6-firewall", dependencies=[Depends(require_permission("view_rules"))])
+async def get_ipv6_firewall_rules():
+    """Restituisce l'elenco delle regole del firewall IPv6 (Issue #90)."""
+    rules = await eero_client.get_ipv6_firewall_rules()
+    return {"status": "success", "rules": rules}
+
+
+@router.post("/ipv6-firewall", dependencies=[Depends(require_permission("action_manage_rules"))])
+async def create_ipv6_firewall_rule(
+    payload: IPv6FirewallRuleRequest,
+    _auth=Depends(require_permission("action_manage_rules")),
+):
+    """Aggiunge una nuova regola pinhole al firewall IPv6 (Issue #90)."""
+    try:
+        return await eero_client.add_ipv6_firewall_rule(payload.model_dump())
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.delete("/ipv6-firewall/{rule_id}", dependencies=[Depends(require_permission("action_manage_rules"))])
+async def remove_ipv6_firewall_rule(
+    rule_id: str,
+    _auth=Depends(require_permission("action_manage_rules")),
+):
+    """Rimuove una regola dal firewall IPv6 (Issue #90)."""
+    try:
+        return await eero_client.delete_ipv6_firewall_rule(rule_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/placement-test", dependencies=[Depends(require_permission("view_topology"))])
+async def run_mesh_placement_test(
+    payload: PlacementTestRequest,
+    _auth=Depends(require_permission("action_manage_rules")),
+):
+    """Esegue il test di posizionamento RF dei nodi mesh."""
+    try:
+        return await eero_client.run_placement_test(location=payload.location)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/guardian-vpn", dependencies=[Depends(require_permission("view_topology"))])
+async def get_guardian_vpn():
+    """Restituisce lo stato di Guardian VPN (eero Plus)."""
+    return await eero_client.get_guardian_vpn_status()
+
+
+@router.put("/guardian-vpn", dependencies=[Depends(require_permission("action_manage_rules"))])
+async def update_guardian_vpn(
+    payload: GuardianVPNRequest,
+    _auth=Depends(require_permission("action_manage_rules")),
+):
+    """Attiva o disattiva Guardian VPN (eero Plus)."""
+    try:
+        return await eero_client.set_guardian_vpn_status(payload.enabled)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/eeros/register", dependencies=[Depends(require_permission("__admin__"))])
+async def register_new_eero_node(
+    payload: RegisterEeroNodeRequest,
+    _auth=Depends(require_permission("action_manage_rules")),
+):
+    """Registra un nuovo nodo hardware eero tramite numero di serie."""
+    try:
+        res = await eero_client.register_eero_node(serial=payload.serial, location=payload.location)
+        await background_poller.poll_once()
+        return res
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+def _build_assistant_diagnostic_reply(prompt: str) -> str:
+    """Genera una risposta diagnostica contestuale basata sulla telemetria reale in cache."""
+    cached = background_poller.get_cached_state()
+    net = cached.get("network") or {}
+    eeros = cached.get("eeros") or []
+    devices = cached.get("devices") or []
+    health = cached.get("health_score") or 100
+    connected_devs = [d for d in devices if d.get("connected")]
+    wireless_devs = [d for d in connected_devs if d.get("wireless")]
+    weak_devs = [
+        d for d in wireless_devs
+        if isinstance(d.get("signal_dbm"), (int, float)) and d["signal_dbm"] < -72
+    ]
+    echo_nodes = [n for n in eeros if n.get("is_echo_node")]
+    gw_node = next((n for n in eeros if n.get("is_gateway")), eeros[0] if eeros else {})
+    sp = (net.get("speedtest") or {})
+
+    q = (prompt or "").strip().lower()
+    lines = []
+    lines.append(
+        f"**{net.get('name') or 'eero Mesh'}** — Health Score: **{health}/100** | "
+        f"Nodes: **{len(eeros)}** ({len(echo_nodes)} eero Built-in) | "
+        f"Active Clients: **{len(connected_devs)}**/{len(devices)}."
+    )
+    if any(k in q for k in ("weak", "signal", "rssi", "dbm", "debol", "segnale", "wifi", "wi-fi")):
+        if weak_devs:
+            names = ", ".join(
+                f"{d.get('nickname') or d.get('hostname')} ({d.get('signal_dbm')} dBm on {d.get('connected_eero_name')})"
+                for d in weak_devs[:5]
+            )
+            lines.append(f"⚠️ Weak RF signal detected on **{len(weak_devs)}** client(s): {names}.")
+        else:
+            lines.append("✅ All connected wireless clients report healthy RSSI signal levels (>= -72 dBm).")
+    elif any(k in q for k in ("speed", "wan", "isp", "velocit", "banda", "throughput")):
+        lines.append(
+            f"🌐 Gateway **{gw_node.get('name', 'Gateway')}** ({gw_node.get('ip', 'DHCP')}) — "
+            f"Last Speedtest: **{sp.get('download_mbps', 0)} Mbit/s** down / **{sp.get('upload_mbps', 0)} Mbit/s** up "
+            f"(ping **{sp.get('ping_ms', 0)} ms**)."
+        )
+    elif any(k in q for k in ("node", "mesh", "backhaul", "nodi", "echo", "gateway")):
+        node_summaries = [
+            f"{n.get('name')} ({n.get('model')}, {'Gateway' if n.get('is_gateway') else n.get('backhaul_type') or 'Mesh'}, {n.get('connected_clients_count', 0)} clients)"
+            for n in eeros
+        ]
+        lines.append("📡 Mesh Topology: " + " • ".join(node_summaries))
+    else:
+        lines.append(
+            f"🌐 Gateway: **{gw_node.get('name', 'Gateway')}** | Speedtest: **{sp.get('download_mbps', 0)}/{sp.get('upload_mbps', 0)} Mbit/s**."
+        )
+        if weak_devs:
+            lines.append(f"💡 Tip: {len(weak_devs)} device(s) have RSSI below -72 dBm; consider running a Placement Test or checking 5/6 GHz steering.")
+        else:
+            lines.append("✅ RF spectrum, mesh backhaul, and client distribution are operating within optimal parameters.")
+
+    return "\n\n".join(lines)
+
+
+@router.post("/assistant", dependencies=[Depends(require_permission("view_topology"))])
+async def query_network_assistant(payload: AssistantPromptRequest):
+    """
+    Assistente diagnostico AI con supporto streaming SSE (Server-Sent Events) (v1.7.0).
+    Analizza in tempo reale la topologia mesh, il segnale RF e le metriche WAN.
+    """
+    reply_text = _build_assistant_diagnostic_reply(payload.prompt)
+    if not payload.stream:
+        return {"status": "success", "reply": reply_text}
+
+    async def _sse_generator():
+        words = reply_text.split(" ")
+        chunk_size = 4
+        for i in range(0, len(words), chunk_size):
+            token = " ".join(words[i:i + chunk_size]) + (" " if i + chunk_size < len(words) else "")
+            yield f"data: {json.dumps({'token': token, 'done': False})}\n\n"
+            await asyncio.sleep(0.015)
+        yield f"data: {json.dumps({'token': '', 'done': True, 'full_reply': reply_text})}\n\n"
+
+    return StreamingResponse(_sse_generator(), media_type="text/event-stream")
+
 
 
