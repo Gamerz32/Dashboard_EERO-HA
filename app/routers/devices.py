@@ -371,7 +371,7 @@ async def get_device_rules(mac_address: str):
             "all_forwards": all_forwards,
         }
     except Exception as e:
-        log_event(logger, logging.ERROR, "log_eero.device_rules_fetch_failed", exc_info=True, mac=mac_address, error=str(e))
+        log_event(logger, logging.ERROR, "log_eero.device_rules_fetch_failed", exc_info=True, mac="[redacted]", error=str(e))
         return {
             "status": "success",
             "mac_address": mac_address.lower(),
@@ -398,11 +398,12 @@ async def set_device_reservation(mac_address: str, payload: ReservationRequest):
         res_mac = (res.get("mac") or res.get("mac_address") or "").lower().strip()
         if res_ip == target_ip and res_mac != mac_clean:
             old_res_id = res.get("id") or res_mac
-            log_event(logger, logging.INFO, "log_eero.reservation_reassigning", ip=target_ip, old_mac=res_mac, mac=mac_clean, reservation_id=old_res_id)
+            log_res_id = res.get("id") or "[redacted]"
+            log_event(logger, logging.INFO, "log_eero.reservation_reassigning", ip=target_ip, old_mac="[redacted]", mac="[redacted]", reservation_id=log_res_id)
             try:
                 await eero_client.delete_reservation(old_res_id)
             except Exception as e:
-                log_event(logger, logging.WARNING, "log_eero.reservation_old_delete_failed", reservation_id=old_res_id, error=e)
+                log_event(logger, logging.WARNING, "log_eero.reservation_old_delete_failed", reservation_id=log_res_id, error=e)
             
     try:
         res = await eero_client.add_reservation(
@@ -414,7 +415,7 @@ async def set_device_reservation(mac_address: str, payload: ReservationRequest):
         await db_service.upsert_device_metadata(mac_address=mac_clean, static_ip=target_ip)
         return {"status": "success", "reservation": res}
     except Exception as e:
-        log_event(logger, logging.ERROR, "log_eero.reservation_add_failed", mac=mac_clean, error=e)
+        log_event(logger, logging.ERROR, "log_eero.reservation_add_failed", mac="[redacted]", error=e)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -442,7 +443,7 @@ async def delete_device_reservation(mac_address: str):
         await db_service.upsert_device_metadata(mac_address=mac_clean, static_ip="")
         return {"status": "success", "deleted": res}
     except Exception as e:
-        log_event(logger, logging.ERROR, "log_eero.reservation_delete_failed", mac=mac_clean, error=e)
+        log_event(logger, logging.ERROR, "log_eero.reservation_delete_failed", mac="[redacted]", error=e)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -504,7 +505,7 @@ async def assign_device_profile(mac_address: str, payload: DeviceProfileAssignRe
             "result": res
         }
     except Exception as e:
-        log_event(logger, logging.ERROR, "log_eero.device_profile_assign_failed", exc_info=True, mac=mac_address, error=e)
+        log_event(logger, logging.ERROR, "log_eero.device_profile_assign_failed", exc_info=True, mac="[redacted]", error=e)
         raise HTTPException(status_code=400, detail=str(e))
 
 
@@ -528,7 +529,7 @@ async def get_device_usage(
             "data": usage_data
         }
     except Exception as e:
-        log_event(logger, logging.ERROR, "log_eero.device_usage_fetch_failed", mac=mac_address, error=str(e))
+        log_event(logger, logging.ERROR, "log_eero.device_usage_fetch_failed", mac="[redacted]", error=str(e))
         raise HTTPException(status_code=500, detail=str(e))
 
 

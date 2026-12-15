@@ -307,7 +307,7 @@ async def get_network_distribution() -> Dict[str, Any]:
         log_event(logger, logging.ERROR, "log_system.analytics_distribution_failed", error=str(e))
         return {
             "status": "error",
-            "message": str(e),
+            "message": "Internal error retrieving analytics distribution",
             "total_devices": 0,
             "active_devices": 0,
             "frequencies": [],
@@ -331,7 +331,7 @@ async def get_isp_sla_trend(days: int = Query(30, ge=1, le=365)) -> Dict[str, An
         log_event(logger, logging.ERROR, "log_system.sla_trend_failed", error=str(e))
         return {
             "status": "error",
-            "message": str(e),
+            "message": "Internal error retrieving ISP SLA analytics",
             "sla": {
                 "total_tests": 0,
                 "period_days": days,

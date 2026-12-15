@@ -96,7 +96,7 @@ async def get_iot_night_anomalies(limit: int = 50, days: int = 7):
         }
     except Exception as e:
         log_event(logger, logging.ERROR, "log_eero.iot_anomalies_fetch_failed", error=str(e))
-        return {"status": "error", "message": str(e), "data": []}
+        return {"status": "error", "message": "Internal error fetching IoT anomalies", "data": []}
 
 
 @router.post("/refresh", dependencies=[Depends(require_permission("action_manage_rules"))])
@@ -112,7 +112,7 @@ async def force_network_refresh():
         }
     except Exception as e:
         log_event(logger, logging.ERROR, "log_eero.force_refresh_failed", error=e)
-        return {"status": "error", "message": str(e)}
+        return {"status": "error", "message": "Internal error refreshing network state"}
 
 
 @router.get("/debug-raw", dependencies=[Depends(require_permission("__admin__"))])
@@ -170,7 +170,7 @@ async def get_debug_raw():
             }
     except Exception as e:
         log_event(logger, logging.ERROR, "log_eero.debug_raw_failed", error=str(e))
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": "Internal error fetching raw debug telemetry"}
 
 
 @router.get("/eeros", dependencies=[Depends(require_permission("view_topology"))])
@@ -349,7 +349,7 @@ async def list_available_networks():
         log_event(logger, logging.ERROR, "log_eero.networks_list_failed", error=str(e))
         return {
             "status": "error",
-            "message": str(e),
+            "message": "Internal error listing networks",
             "active_network_id": eero_client.current_network_id,
             "networks": eero_client.get_available_networks()
         }
@@ -487,7 +487,7 @@ async def get_top_bandwidth_hogs(limit: int = 5, period: str = "daily"):
         }
     except Exception as e:
         log_event(logger, logging.ERROR, "log_eero.bandwidth_hogs_failed", error=str(e))
-        return {"status": "error", "message": str(e), "top_hogs": []}
+        return {"status": "error", "message": "Internal error fetching bandwidth hogs", "top_hogs": []}
 
 
 # =========================================================================

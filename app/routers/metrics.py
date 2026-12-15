@@ -246,7 +246,7 @@ async def get_signal_overview():
         log_event(logger, logging.ERROR, "log_system.signal_overview_failed", error=str(e))
         return {
             "status": "error",
-            "message": str(e),
+            "message": "Internal error retrieving signal overview",
             "overview": {
                 "total_wireless_devices": 0,
                 "average_rssi": 0,
@@ -326,10 +326,10 @@ async def get_device_signal_history(
             "history": history
         }
     except Exception as e:
-        log_event(logger, logging.ERROR, "log_system.signal_history_failed", mac=mac, error=str(e))
+        log_event(logger, logging.ERROR, "log_system.signal_history_failed", mac="[redacted]", error=str(e))
         return {
             "status": "error",
-            "message": str(e),
+            "message": "Internal error retrieving signal history",
             "mac_address": mac.upper(),
             "hours": hours,
             "points_count": 0,

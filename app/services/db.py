@@ -1428,7 +1428,7 @@ class DBService:
                 rows = await cursor.fetchall()
                 return [dict(r) for r in rows]
         except Exception as e:
-            logger.warning(f"get_device_signal_history SQLite read error for {mac}: {e}")
+            logger.warning(f"get_device_signal_history SQLite read error: {e}")
             if self._is_corruption_error(e):
                 await self.repair_if_malformed(e)
             return []
@@ -1467,7 +1467,7 @@ class DBService:
                         deleted = cursor.rowcount
                         await db.commit()
                         if deleted > 0:
-                            logger.info(f"Removed {deleted} transient exit samples for device {mac} (< {threshold_rssi} dBm).")
+                            logger.info(f"Removed {deleted} transient exit samples (< {threshold_rssi} dBm).")
                         return deleted
                 except aiosqlite.OperationalError as e:
                     if "locked" in str(e).lower() and attempt < 2:
@@ -3792,7 +3792,7 @@ class DBService:
             deleted_count = cur.rowcount if cur.rowcount is not None else 0
             await db.commit()
         if deleted_count > 0:
-            logger.info(f"NDP Enrichment: deleted {deleted_count} discovered IPs for MAC {clean_mac}.")
+            logger.info(f"NDP Enrichment: deleted {deleted_count} discovered IPs.")
         return deleted_count
 
     async def cleanup_stale_discovered_ips(self, retention_days: int = 30) -> int:

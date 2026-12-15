@@ -3918,7 +3918,7 @@ class EeroClient:
                     mac_address=k,
                     profile_id=clean_target_pid if clean_target_pid else "NONE"
                 )
-            log_event(logger, logging.INFO, "log_eero.device_profile_mapping_persisted", keys=keys_to_save, profile_id=clean_target_pid or "NONE")
+            log_event(logger, logging.INFO, "log_eero.device_profile_mapping_persisted", keys=f"{len(keys_to_save)} key(s)", profile_id=clean_target_pid or "NONE")
         except Exception as db_err:
             log_event(logger, logging.ERROR, "log_eero.device_profile_mapping_persist_failed", error=str(db_err))
 

@@ -187,11 +187,11 @@ async def request_login(payload: LoginRequest, request: Request):
     try:
         res = await eero_client.request_login_code(payload.login.strip())
         return res
-    except AmazonLoginRequired as exc:
+    except AmazonLoginRequired:
         try:
             result = eero_client.start_amazon_login()
             result["auth_method"] = "amazon"
-            result["message"] = str(exc)
+            result["message"] = tr("eero.amazon_otp_unavailable")
             return result
         except ValueError as amazon_error:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(amazon_error))

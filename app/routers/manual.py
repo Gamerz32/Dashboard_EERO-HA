@@ -12,11 +12,12 @@ else English. A language without a manual directory falls back to English entire
 a language missing a single section file falls back to the English file for that section.
 """
 import logging
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Query
 
-from app.i18n import DEFAULT_LANGUAGE, LOCALES_DIR, current_language, normalize_language, tr
+from app.i18n import DEFAULT_LANGUAGE, LOCALES_DIR, SUPPORTED_LANGUAGES, current_language, normalize_language, tr
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,15 @@ SECTION_META_KEYS = ("id", "title", "icon", "summary")
 
 _sections_cache: Dict[str, List[Dict[str, Any]]] = {}
 _changelog_cache: Dict[str, str] = {}
+
+_ALLOWED_MANUAL_DIRS: Dict[str, Path] = {
+    code: (LOCALES_DIR / code / "manual").resolve()
+    for code in SUPPORTED_LANGUAGES
+}
+_ALLOWED_CHANGELOG_FILES: Dict[str, Path] = {
+    code: (LOCALES_DIR / code / "changelog_summary.md").resolve()
+    for code in SUPPORTED_LANGUAGES
+}
 
 
 def _parse_section_file(text: str) -> Optional[Dict[str, Any]]:
@@ -49,9 +59,9 @@ def _parse_section_file(text: str) -> Optional[Dict[str, Any]]:
 
 def _read_language_sections(lang: str) -> Dict[str, Dict[str, Any]]:
     """Loads every section file of a language, keyed by section id, in file-name order."""
-    manual_dir = LOCALES_DIR / lang / "manual"
+    manual_dir = _ALLOWED_MANUAL_DIRS.get(lang)
     sections: Dict[str, Dict[str, Any]] = {}
-    if not manual_dir.is_dir():
+    if manual_dir is None or not manual_dir.is_dir():
         return sections
     for path in sorted(manual_dir.glob("*.md")):
         try:
@@ -84,8 +94,8 @@ def load_changelog_summary(lang: str) -> str:
         return _changelog_cache[lang]
     text = ""
     for code in (lang, DEFAULT_LANGUAGE):
-        path = LOCALES_DIR / code / "changelog_summary.md"
-        if path.is_file():
+        path = _ALLOWED_CHANGELOG_FILES.get(code)
+        if path is not None and path.is_file():
             text = path.read_text(encoding="utf-8").strip()
             break
     _changelog_cache[lang] = text
@@ -101,7 +111,8 @@ def clear_cache() -> None:
 def _resolve_lang(lang: Optional[str]) -> str:
     """``?lang=`` if given, else the request language; languages without a manual map to English."""
     code = (normalize_language(lang) if lang else current_language()) or DEFAULT_LANGUAGE
-    return code if (LOCALES_DIR / code / "manual").is_dir() else DEFAULT_LANGUAGE
+    manual_dir = _ALLOWED_MANUAL_DIRS.get(code)
+    return code if (manual_dir is not None and manual_dir.is_dir()) else DEFAULT_LANGUAGE
 
 
 @router.get("/sections")
